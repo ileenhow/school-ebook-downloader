@@ -1,74 +1,77 @@
-import {
-  readSmartEduCredential,
-  type SmartEduCredential
-} from "../shared/auth-token";
+import { credentialsMatch, readWebsiteSession, type WebsiteSession } from "../shared/auth-token";
 import type { ExtensionRequest } from "../shared/messages";
 
-const POLL_INTERVAL_MS = 250;
-const MAX_ATTEMPTS = 40;
-const UNCHANGED_CREDENTIAL_GRACE_ATTEMPTS = 8;
-const CAPTURE_FLAG = "__schoolEbookDownloaderAuthCapture";
-
-type AuthWindow = Window &
-  typeof globalThis & {
-    [CAPTURE_FLAG]?: boolean;
-  };
-
-export function startAuthCredentialCapture(): void {
-  const authWindow = window as AuthWindow;
-  if (authWindow[CAPTURE_FLAG]) {
-    return;
+// Only invoked for the new tab created by an explicit login request. Let
+// the website handle SSO, including the return path and any user interaction.
+export function openWebsiteLogin(): void {
+  const observer = new MutationObserver(check);
+  const timeout = window.setTimeout(stop, 15_000);
+  function stop() {
+    observer.disconnect();
+    window.clearTimeout(timeout);
   }
-
-  authWindow[CAPTURE_FLAG] = true;
-  void captureCredentialWhenAvailable();
+  function check() {
+    if (readWebsiteSession()?.credential) return stop();
+    const buttons = document.querySelectorAll<HTMLElement>('a, button, [role="link"], [role="button"]');
+    for (const button of buttons) {
+      if (button.textContent?.trim() === "登录" && button.getClientRects().length) {
+        stop();
+        button.click();
+        return;
+      }
+    }
+  }
+  observer.observe(document.body, { childList: true, subtree: true });
+  check();
 }
 
-async function captureCredentialWhenAvailable(): Promise<void> {
-  const initialCredential = readSmartEduCredential(localStorage);
-  await waitForPageLoad();
+export function watchSession(initial: WebsiteSession | undefined): () => void {
+  const auth = location.hostname === "auth.smartedu.cn";
+  let previous = initial?.credential;
+  let pending = false;
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const credential = readSmartEduCredential(localStorage);
+  async function check() {
+    if (pending) return;
+    const snapshot = readWebsiteSession();
+    if (!snapshot || credentialsMatch(previous, snapshot.credential)) return;
+    const { credential } = snapshot;
 
-    if (
-      credential &&
-      (!initialCredential ||
-        !credentialsMatch(credential, initialCredential) ||
-        attempt >= UNCHANGED_CREDENTIAL_GRACE_ATTEMPTS)
-    ) {
-      await chrome.runtime.sendMessage({
-        type: "saveCredential",
-        credential,
-        source: "auth-page"
-      } satisfies ExtensionRequest);
+    // An auth page can start with stale data. Only a new login is relevant.
+    if (!credential && (auth || !previous)) {
+      previous = undefined;
       return;
     }
-
-    await wait(POLL_INTERVAL_MS);
+    const message: ExtensionRequest = credential
+      ? { type: "saveCredential", credential }
+      : { type: "clearToken", previousAccessToken: previous?.accessToken };
+    pending = true;
+    try {
+      const response = await chrome.runtime.sendMessage(message);
+      if (response?.ok) {
+        previous = credential;
+        if (auth) stop();
+      }
+    } catch {
+      if (!chrome.runtime?.id) stop();
+    } finally {
+      pending = false;
+    }
   }
-}
 
-function waitForPageLoad(): Promise<void> {
-  if (document.readyState === "complete") {
-    return Promise.resolve();
+  // Same-document changes have no storage event. Poll only the visible login
+  // or textbook page; other pages sync across tabs, on focus and on navigation.
+  const poll = auth || location.pathname.startsWith("/tchMaterial");
+  const timer = poll ? window.setInterval(() => {
+    if (!document.hidden) void check();
+  }, auth ? 250 : 1000) : undefined;
+  window.addEventListener("storage", check);
+  window.addEventListener("focus", check);
+  window.addEventListener("pagehide", check);
+  function stop() {
+    window.clearInterval(timer);
+    window.removeEventListener("storage", check);
+    window.removeEventListener("focus", check);
+    window.removeEventListener("pagehide", check);
   }
-
-  return new Promise((resolve) => {
-    window.addEventListener("load", () => resolve(), { once: true });
-  });
-}
-
-function credentialsMatch(left: SmartEduCredential, right: SmartEduCredential): boolean {
-  return (
-    left.accessToken === right.accessToken &&
-    left.macKey === right.macKey &&
-    left.clockDiff === right.clockDiff
-  );
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
+  return stop;
 }

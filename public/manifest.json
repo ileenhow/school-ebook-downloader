@@ -4,7 +4,7 @@
   "version": "0.4.0",
   "description": "__MSG_extensionDescription__",
   "default_locale": "zh_CN",
-  "permissions": ["activeTab", "downloads", "storage"],
+  "permissions": ["activeTab", "downloads", "storage", "scripting"],
   "host_permissions": [
     "https://basic.smartedu.cn/*",
     "https://auth.smartedu.cn/*",
@@ -21,12 +21,12 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://basic.smartedu.cn/tchMaterial*"],
+      "matches": ["https://basic.smartedu.cn/*"],
       "js": ["assets/content.js"],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://auth.smartedu.cn/*"],
+      "matches": ["https://auth.smartedu.cn/uias/login*"],
       "js": ["assets/content.js"],
       "run_at": "document_start"
     }
