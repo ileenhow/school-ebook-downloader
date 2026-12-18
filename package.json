@@ -37,5 +37,9 @@
     "vite": "^7.3.8",
     "vitest": "^4.1.12",
     "husky": "9.1.7"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/hashes": "^2.4.0"
   }
 }

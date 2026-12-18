@@ -43,7 +43,7 @@ beforeEach(async () => {
   vi.stubGlobal("location", new URL(url));
   vi.stubGlobal("chrome", {
     runtime: { sendMessage, onMessage: { addListener: (fn: typeof listener) => { listener = fn; } } },
-    tabs, downloads: { download }, scripting: { executeScript },
+    tabs, downloads: { download, onChanged: { addListener: vi.fn() } }, scripting: { executeScript },
     storage: { session: {
       get: async () => ({ ...session }),
       set: async (data: object) => { Object.assign(session, data); },
@@ -136,6 +136,29 @@ it("clears logout before a direct download and notifies both views", async () =>
   expect(tabs.sendMessage).toHaveBeenCalledWith(1, logout);
 });
 
+it("rechecks website logout before fetching classroom resources and cancels active video jobs", async () => {
+  login();
+  await sync();
+  const id = crypto.randomUUID();
+  const key = "videoJob:" + id;
+  session[key] = { id, status: "downloading" };
+  Object.assign(chrome.runtime, {
+    ContextType: { OFFSCREEN_DOCUMENT: "OFFSCREEN_DOCUMENT" },
+    getContexts: async () => [{}],
+    getURL: (path: string) => "chrome-extension://test/" + path
+  });
+  localStorage.clear();
+  const response = await request({
+    type: "downloadClassroomResources", jobId: "course", resourceKeys: ["file"],
+    pageUrl: "https://basic.smartedu.cn/syncClassroom/classActivity?activityId=course"
+  });
+  expect(response).toMatchObject({ ok: false, error: expect.stringContaining("登录") });
+  expect(session.smarteduCredential).toBeUndefined();
+  expect(session[key]).toMatchObject({ status: "cancelled" });
+  expect(sendMessage).toHaveBeenCalledWith({ target: "videoOffscreen", type: "cancelVideo", jobId: id });
+  expect(download).not.toHaveBeenCalled();
+});
+
 it("checks cached authorization again when logout happens during a batch", async () => {
   login();
   parse.mockImplementationOnce(async () => {
@@ -173,7 +196,7 @@ it("observes same-tab logout and ignores a late logout for another account", asy
   expect(session.smarteduCredential).toBeUndefined();
 
   const next = { ...token, accessToken: "new-token" };
-  await request({ type: "saveCredential", credential: next });
+  await request({ type: "saveCredential", credential: next }, { origin: new URL(url).origin });
   await request(logout);
   expect(session.smarteduCredential).toEqual(next);
 });

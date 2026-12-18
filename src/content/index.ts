@@ -6,11 +6,14 @@ import type {
 import { CatalogPageController } from "./catalog-page";
 import { readWebsiteSession } from "../shared/auth-token";
 import { openWebsiteLogin, watchSession } from "./auth";
+import { ClassroomPageController } from "./classroom-page";
+import { isClassroomUrl } from "../shared/classroom";
 
 (() => {
 const website = readWebsiteSession();
 watchSession(website);
-if (location.hostname !== "basic.smartedu.cn" || !location.pathname.startsWith("/tchMaterial")) return;
+if (location.hostname !== "basic.smartedu.cn") return;
+if (!location.pathname.startsWith("/tchMaterial") && !isClassroomUrl(location.href)) return;
 
 const ROOT_ID = "school-ebook-downloader-root";
 const LISTENER_FLAG = "__schoolEbookDownloaderTokenListener";
@@ -27,6 +30,21 @@ type PanelElements = {
 };
 
 let catalogPageController: CatalogPageController | undefined;
+let classroomPageController: ClassroomPageController | undefined;
+let currentHasToken = false;
+let lastPageUrl = window.location.href;
+
+// React navigation can change both the route and the selected lesson without a reload.
+const routeObserver = new MutationObserver(checkPageUrl);
+routeObserver.observe(document.documentElement, { childList: true, subtree: true });
+window.addEventListener("popstate", checkPageUrl);
+
+function checkPageUrl(): void {
+  if (lastPageUrl !== window.location.href) {
+    lastPageUrl = window.location.href;
+    renderForCurrentPage(currentHasToken);
+  }
+}
 
 void renderFromTokenStatus();
 
@@ -55,6 +73,19 @@ async function renderFromTokenStatus(): Promise<void> {
 }
 
 function renderForCurrentPage(hasToken: boolean): void {
+  currentHasToken = hasToken;
+  if (isClassroomUrl(window.location.href)) {
+    catalogPageController?.destroy();
+    catalogPageController = undefined;
+    removeDetailPanel();
+    classroomPageController ??= new ClassroomPageController(document, (message) =>
+      chrome.runtime.sendMessage(message)
+    );
+    void classroomPageController.update(window.location.href, hasToken);
+    return;
+  }
+  classroomPageController?.destroy();
+  classroomPageController = undefined;
   if (window.location.pathname === DETAIL_PATH) {
     catalogPageController?.destroy();
     catalogPageController = undefined;

@@ -12,7 +12,10 @@ import type {
 import alipaySupportQrUrl from "../assets/alipay-support-qr.png";
 import wechatSupportQrUrl from "../assets/wechat-support-qr.png";
 import { BookSelection } from "./selection";
+import { BookClassroomPanel } from "./book-classroom-panel";
+import { icon } from "../shared/icons";
 import "./styles.css";
+import "../shared/classroom-panel.css";
 
 const MAX_RESULTS = 30;
 const FILTER_KEYS = ["stage", "subject", "grade", "publisher", "volume"] as const;
@@ -34,6 +37,8 @@ let catalogMeta: Pick<CatalogResponse, "updatedAt" | "fromCache" | "error"> = {}
 const selection = new BookSelection();
 let batchDownloading = false;
 const extensionVersion = chrome.runtime.getManifest().version;
+let bookClassroomPanel: BookClassroomPanel | undefined;
+let expandedBookId: string | undefined;
 
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
   <section class="shell">
@@ -151,6 +156,7 @@ function renderLoggedOut(status?: TokenStatusResponse): void {
 }
 
 function renderLoggedOutActions(): void {
+  closeBookClassroom();
   panel.innerHTML = `
     <section class="login-panel">
       <h2>登录后可下载课本</h2>
@@ -175,9 +181,12 @@ function renderLoggedIn(status: TokenStatusResponse): void {
       <button id="refreshAuth" type="button" class="secondary">刷新授权</button>
       <button id="clearToken" type="button" class="ghost">清除授权</button>
     </div>
-    <section class="catalog" id="catalogPanel">
-      <div class="loading">正在加载教材目录...</div>
-    </section>
+    <div class="catalog-layout" id="catalogLayout">
+      <section class="catalog" id="catalogPanel">
+        <div class="loading">正在加载教材目录...</div>
+      </section>
+      <section class="book-classroom" id="bookClassroomPanel" aria-label="同步课堂资料" hidden></section>
+    </div>
   `;
 
   getButton("#downloadCurrent").addEventListener("click", () => {
@@ -192,6 +201,7 @@ function renderLoggedIn(status: TokenStatusResponse): void {
 }
 
 async function loadCatalog(forceRefresh = false): Promise<void> {
+  closeBookClassroom();
   const catalogPanel = getElement("#catalogPanel");
   catalogPanel.innerHTML = `<div class="loading">正在加载教材目录...</div>`;
 
@@ -223,6 +233,7 @@ async function loadCatalog(forceRefresh = false): Promise<void> {
 }
 
 function renderCatalogBrowser(): void {
+  closeBookClassroom();
   const catalogPanel = getElement("#catalogPanel");
   const { activeFilterCount, matchedBooks, visibleBooks } = getCatalogView();
 
@@ -259,6 +270,7 @@ function renderCatalogBrowser(): void {
 }
 
 function updateCatalogBrowser(): void {
+  closeBookClassroom();
   const catalogPanel = getElement("#catalogPanel");
   const { activeFilterCount, matchedBooks, visibleBooks } = getCatalogView();
 
@@ -340,6 +352,13 @@ function handleCatalogClick(event: MouseEvent): void {
     return;
   }
 
+  const moreId = button.dataset.moreContentId;
+  if (moreId) {
+    const book = booksById.get(moreId);
+    if (book) toggleBookClassroom(book, button);
+    return;
+  }
+
   if (button.id === "reloadCatalog") {
     void loadCatalog(true);
     return;
@@ -362,6 +381,38 @@ function handleCatalogClick(event: MouseEvent): void {
   if (book) {
     void downloadBook(book, button);
   }
+}
+
+function closeBookClassroom(restoreFocus = false): void {
+  bookClassroomPanel?.destroy();
+  bookClassroomPanel = undefined;
+  expandedBookId = undefined;
+  document.body.classList.remove("has-book-classroom");
+  document.body.style.removeProperty("--textbook-width");
+  const root = document.querySelector<HTMLElement>("#bookClassroomPanel");
+  if (root) root.hidden = true;
+  for (const button of document.querySelectorAll<HTMLButtonElement>('.book-more[aria-expanded="true"]')) {
+    button.setAttribute("aria-expanded", "false");
+    button.closest(".result")?.classList.remove("is-expanded");
+    if (restoreFocus) button.focus();
+  }
+}
+
+function toggleBookClassroom(book: BookItem, button: HTMLButtonElement): void {
+  const wasOpen = expandedBookId === book.contentId;
+  closeBookClassroom();
+  if (wasOpen) return;
+  const textbookWidth = getElement("#catalogPanel").getBoundingClientRect().width;
+  if (textbookWidth) document.body.style.setProperty("--textbook-width", `${textbookWidth}px`);
+  expandedBookId = book.contentId;
+  button.setAttribute("aria-expanded", "true");
+  button.closest(".result")?.classList.add("is-expanded");
+  document.body.classList.add("has-book-classroom");
+  const root = getElement("#bookClassroomPanel");
+  root.hidden = false;
+  bookClassroomPanel = new BookClassroomPanel(root, book, (request) => chrome.runtime.sendMessage(request),
+    true, () => closeBookClassroom(true));
+  void bookClassroomPanel.load();
 }
 
 function handleCatalogImageError(event: Event): void {
@@ -483,7 +534,7 @@ function renderResults(activeFilterCount: number, visibleBooks: BookItem[], tota
             <h3>${escapeHtml(book.title)}</h3>
             <p>${escapeHtml(formatBookMeta(book))}</p>
           </div>
-          <button
+          <div class="book-actions"><button
             type="button"
             class="download-book"
             data-content-id="${escapeHtml(book.contentId)}"
@@ -491,6 +542,9 @@ function renderResults(activeFilterCount: number, visibleBooks: BookItem[], tota
           >
             下载
           </button>
+          <button type="button" class="book-more" data-more-content-id="${escapeHtml(book.contentId)}"
+            aria-label="更多：${escapeHtml(book.title)}的同步课堂资料" title="同步课堂资料"
+            aria-expanded="false" aria-controls="bookClassroomPanel">${icon("more")}</button></div>
         </article>
       `
     )

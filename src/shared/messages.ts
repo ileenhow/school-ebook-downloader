@@ -1,5 +1,30 @@
 import type { BookItem } from "./catalog";
 import type { SmartEduCredential, WebsiteSession } from "./auth-token";
+import type { ClassroomResource } from "./classroom";
+import type { ClassroomContents, ClassroomEdition } from "./classroom-catalog";
+
+export type BookClassroomEditionsResponse = { ok: boolean; editions?: ClassroomEdition[]; error?: string };
+export type ClassroomContentsResponse = { ok: boolean; contents?: ClassroomContents; error?: string };
+
+export type GetClassroomResourcesRequest = {
+  type: "getClassroomResources";
+  pageUrl: string;
+};
+
+export type DownloadClassroomResourcesRequest = {
+  type: "downloadClassroomResources";
+  pageUrl: string;
+  jobId: string;
+  resourceKeys: string[];
+  videoQualities?: Record<string, string>;
+};
+
+export type ClassroomResourcesResponse = {
+  ok: boolean;
+  title?: string;
+  resources?: ClassroomResource[];
+  error?: string;
+};
 
 export type DownloadCurrentPageRequest = {
   type: "downloadCurrentPage";
@@ -54,6 +79,8 @@ export type GetCatalogRequest = {
 };
 
 export type ExtensionRequest =
+  | { type: "getBookClassroomEditions"; contentId: string }
+  | { type: "getClassroomContents"; materialId: string }
   | DownloadCurrentPageRequest
   | DownloadResourceRequest
   | DownloadResourcesRequest
@@ -61,6 +88,8 @@ export type ExtensionRequest =
   | GetTokenStatusRequest
   | ClearTokenRequest
   | OpenLoginPageRequest
+  | GetClassroomResourcesRequest
+  | DownloadClassroomResourcesRequest
   | GetCatalogRequest;
 
 export type DownloadCurrentPageResponse = {
@@ -68,6 +97,7 @@ export type DownloadCurrentPageResponse = {
   title?: string;
   filename?: string;
   downloadId?: number;
+  videoJobId?: string;
   error?: string;
 };
 
@@ -79,6 +109,7 @@ export type BatchDownloadResult = {
   title?: string;
   filename?: string;
   downloadId?: number;
+  videoJobId?: string;
   error?: string;
 };
 
@@ -121,9 +152,12 @@ export type TokenStatusChangedMessage = {
 
 export type ExtensionResponse =
   | OpenLoginPageResponse
+  | BookClassroomEditionsResponse
+  | ClassroomContentsResponse
   | DownloadCurrentPageResponse
   | DownloadResourceResponse
   | DownloadResourcesResponse
   | TokenStatusResponse
   | CatalogResponse
+  | ClassroomResourcesResponse
   | { ok: boolean; error?: string };

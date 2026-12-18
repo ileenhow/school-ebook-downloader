@@ -20,6 +20,12 @@ export async function readSession() {
   };
 }
 
+export async function requireCredential(): Promise<SmartEduCredential> {
+  const { credential, status } = await readSession();
+  if (!credential || !status.hasToken) throw new Error("请先登录智慧教育平台并刷新授权后再下载。");
+  return credential;
+}
+
 export async function saveCredential(credential: SessionCredential): Promise<void> {
   if (!isStoredCredential(credential)) {
     throw new Error("智慧教育平台授权凭据不完整。");
@@ -52,6 +58,7 @@ function isStoredCredential(value: unknown): value is SessionCredential {
     typeof credential.macKey === "string" &&
     credential.macKey.trim().length > 0 &&
     typeof credential.clockDiff === "number" &&
-    Number.isFinite(credential.clockDiff)
+    Number.isFinite(credential.clockDiff) &&
+    (credential.expiresAt === undefined || Number.isFinite(credential.expiresAt))
   );
 }

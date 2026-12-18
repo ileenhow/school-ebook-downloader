@@ -15,6 +15,9 @@ import {
   readWebsiteSession,
   type WebsiteSession
 } from "../shared/auth-token";
+import { fetchClassroomResources } from "../shared/classroom";
+import { fetchBookClassroomEditions, fetchClassroomContents } from "../shared/classroom-catalog";
+import { cancelAllVideoJobs, handleVideoRequest, isVideoRequest, startVideoJob } from "./video-jobs";
 import { createSmartEduAuthorization } from "../shared/mac-auth";
 import type {
   BatchDownloadProgressMessage,
@@ -30,12 +33,14 @@ import type {
 import {
   clearCredential,
   readSession,
+  requireCredential,
   saveCredential,
   type SessionCredential
 } from "../shared/storage";
 import {
   parseSmartEduResource,
   parseSmartEduResourceFromParams,
+  sanitizeFilename,
   type ParsedSmartEduResource
 } from "../shared/smartedu";
 
@@ -47,15 +52,20 @@ const LOGIN_REQUIRED = "请先登录智慧教育平台并刷新授权后再下�
 
 let memoryCatalog: CatalogCache | undefined;
 
-chrome.runtime.onMessage.addListener((request: ExtensionRequest, sender, sendResponse) => {
-  handleRequest(request, sender)
-    .then(sendResponse)
-    .catch((error: unknown) => {
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request?.target === "videoOffscreen") return false;
+  void (async () => {
+    try {
+      sendResponse(isVideoRequest(request)
+        ? await handleVideoRequest(request, sender, invalidateAuthorization)
+        : await handleRequest(request, sender));
+    } catch (error: unknown) {
       sendResponse({
         ok: false,
         error: error instanceof Error ? error.message : String(error)
       });
-    });
+    }
+  })();
 
   return true;
 });
@@ -65,6 +75,12 @@ async function handleRequest(
   sender: chrome.runtime.MessageSender
 ): Promise<ExtensionResponse> {
   switch (request.type) {
+    case "getBookClassroomEditions":
+      return { ok: true, editions: await fetchBookClassroomEditions(request.contentId) };
+
+    case "getClassroomContents":
+      return { ok: true, contents: await fetchClassroomContents(request.materialId) };
+
     case "downloadCurrentPage":
       return downloadCurrentPage(request.pageUrl);
 
@@ -74,7 +90,22 @@ async function handleRequest(
     case "downloadResources":
       return downloadResources(request.jobId, request.resources);
 
+    case "getClassroomResources": {
+      const result = await fetchClassroomResources(request.pageUrl);
+      return {
+        ok: true,
+        title: result.title,
+        resources: result.resources.map(({ file: _file, video: _video, ...resource }) => resource)
+      };
+    }
+
+    case "downloadClassroomResources":
+      return downloadClassroomResources(request.pageUrl, request.jobId, request.resourceKeys, request.videoQualities);
+
     case "saveCredential": {
+      if (sender.origin !== "https://basic.smartedu.cn" && sender.origin !== "https://auth.smartedu.cn") {
+        throw new Error("仅接受智慧教育平台登录页面提供的授权。");
+      }
       const credential = sender.origin === "https://auth.smartedu.cn"
         ? { ...request.credential, pendingUntil: Date.now() + AUTH_REDIRECT_MS }
         : request.credential;
@@ -120,6 +151,44 @@ async function consumeLoginTab(sender: chrome.runtime.MessageSender): Promise<bo
   if (pending?.id !== sender.tab.id) return false;
   await chrome.storage.session.remove([LOGIN_TAB_KEY]);
   return Date.now() - pending.createdAt < 60_000;
+}
+
+async function downloadClassroomResources(
+  pageUrl: string,
+  jobId: string,
+  resourceKeys: string[],
+  videoQualities?: Record<string, string>
+): Promise<DownloadResourcesResponse> {
+  await checkDownloadSession();
+  if (!Array.isArray(resourceKeys) || resourceKeys.length === 0 || resourceKeys.length > 200 ||
+      resourceKeys.some((key) => typeof key !== "string")) {
+    throw new Error("请选择 1 至 200 个资源文件。");
+  }
+  // Resolve the platform metadata again; download URLs never come from page messages.
+  const { resources } = await fetchClassroomResources(pageUrl);
+  const resourcesByKey = new Map(resources.map((resource) => [resource.key, resource]));
+  const keys = [...new Set(resourceKeys)];
+  const settled = await runConcurrentBatch(keys, BATCH_DOWNLOAD_CONCURRENCY, async (key) => {
+    const resource = resourcesByKey.get(key);
+    if (resource?.video) {
+      const quality = videoQualities?.[key];
+      const variant = quality ? resource.video.variants.find((variant) => variant.quality === quality) : resource.video.variants[0];
+      if (!variant) throw new Error("视频清晰度已更新，请刷新后重试。");
+      const filename = `${sanitizeFilename(resource.video.filename.replace(/\.ts$/u, "") + "-" + variant.quality)}.ts`;
+      const videoJob = await startVideoJob(key, resource.title, filename, variant.url);
+      return { contentId: key, ok: true, title: resource.title, filename, videoJobId: videoJob.id };
+    }
+    if (!resource?.file) {
+      throw new Error(resource?.unavailableReason || "资源已更新，请刷新资源列表后重试。");
+    }
+    return { contentId: key, ...await startDownload(resource.file) };
+  });
+  return {
+    ok: true, jobId,
+    results: settled.map((result, index) => result.status === "fulfilled"
+      ? result.value
+      : { contentId: keys[index], ok: false, error: formatError(result.reason) })
+  };
 }
 
 async function downloadResources(
@@ -230,8 +299,7 @@ async function startDownload(
   resource: ParsedSmartEduResource
 ): Promise<DownloadCurrentPageResponse> {
   // A batch may have lost authorization while its metadata was loading.
-  const { credential, status } = await readSession();
-  if (!credential || !status.hasToken) throw new Error(LOGIN_REQUIRED);
+  const credential = await requireCredential();
   const authorization = await createSmartEduAuthorization(resource.downloadUrl, credential);
   const downloadId = await chrome.downloads.download({
     url: resource.downloadUrl,
@@ -247,6 +315,10 @@ async function startDownload(
     filename: resource.filename,
     downloadId
   };
+}
+
+async function invalidateAuthorization(): Promise<void> {
+  await enqueueUpdate(async () => updateCredential(await readSession(), undefined));
 }
 
 async function checkDownloadSession(): Promise<void> {
@@ -332,7 +404,7 @@ async function notifyMaterialPagesTokenStatus(status: Omit<TokenStatusChangedMes
   // The popup only receives runtime messages while open.
   void chrome.runtime.sendMessage(message).catch(() => {});
   const tabs = await chrome.tabs.query({
-    url: "https://basic.smartedu.cn/tchMaterial*"
+    url: ["https://basic.smartedu.cn/tchMaterial*", "https://basic.smartedu.cn/syncClassroom*"]
   });
 
   await Promise.all(
@@ -366,7 +438,10 @@ async function updateCredential(current: Awaited<ReturnType<typeof readSession>>
   const { credential, status } = current;
   if (credentialsMatch(credential, next) && credential?.pendingUntil === next?.pendingUntil) return status;
   if (next) await saveCredential(next);
-  else await clearCredential();
+  else {
+    await clearCredential();
+    await cancelAllVideoJobs();
+  }
   const updated = await readSession();
   await notifyMaterialPagesTokenStatus(updated.status);
   return updated.status;
@@ -387,6 +462,7 @@ function syncWebsite(website?: WebsiteSession) {
 async function readOpenWebsite(): Promise<WebsiteSession | undefined> {
   // The textbook site owns the session. Never restore a token left on the login page.
   const tabs = await chrome.tabs.query({ url: "https://basic.smartedu.cn/*" });
+  tabs.sort((left, right) => Number(right.active) - Number(left.active));
   for (const tab of tabs) {
     if (tab.id === undefined) continue;
     try {

@@ -397,3 +397,37 @@ select {
   font-size: 12px;
   font-weight: 700;
 }
+
+/* Additions are scoped to the textbook's associated classroom resources. */
+.book-classroom[hidden] { display: none; }
+.book-actions { display: flex; flex: 0 0 56px; flex-direction: column; gap: 4px; }
+.book-actions .download-book { flex: none; }
+.book-more { display: grid; place-items: center; min-height: 24px; padding: 2px; background: transparent; color: #607586; }
+.book-more .ui-icon, .book-classroom-head .ui-icon { display: block; width: 18px; height: 18px; }
+.book-more:hover, .book-more[aria-expanded="true"] { background: #e3f0ff; color: #1565c0; }
+.catalog-layout { min-width: 0; }
+body.has-book-classroom { width: 800px; }
+/* Keep the vertical scrollbar inside the 800px popup, below Chrome's height limit. */
+.has-book-classroom .shell { max-height: 580px; overflow-y: auto; }
+.has-book-classroom .catalog-layout { display: grid; grid-template-columns: var(--textbook-width, 388px) minmax(0, 1fr); align-items: start; gap: 16px; }
+.has-book-classroom .header, .has-book-classroom .actions, .has-book-classroom .support, .has-book-classroom #message { width: var(--textbook-width, 388px); }
+.book-classroom { max-height: 560px; }
+.book-classroom { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px; border: 1px solid #dbe6ef; border-radius: 8px; background: #fff; }
+.book-classroom-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.book-classroom-head > div { min-width: 0; }
+.book-classroom-head h2 { font-size: 17px; font-weight: 650; }
+.book-classroom-head p { margin-top: 3px; font-size: 11px; color: #607586; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-classroom-head button { flex-shrink: 0; }
+.book-classroom-body, .edition-contents { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; min-width: 0; }
+.edition-tabs { display: flex; gap: 5px; flex-shrink: 0; }
+.edition-tabs button { flex: 1; min-height: 30px; padding: 5px 8px; border-color: #dbe6ef; background: #f6f9fb; color: #607586; }
+.edition-tabs button[aria-pressed="true"] { color: #1565c0; border-color: #90b8df; background: #e3f0ff; }
+.classroom-directory-filter { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; font-size: 11px; color: #607586; }
+.classroom-directory-filter select { height: 29px; }
+.book-classroom-resources { flex: 1; min-height: 0; padding-top: 4px; }
+.book-classroom-resources .classroom-resources { max-height: none; }
+.book-classroom-resources .classroom-course h2 { font-size: 17px; }
+.book-classroom-notice { margin: 12px 0; padding: 12px; background: #f6f9fb; border-radius: 8px; color: #607586; font-size: 12px; line-height: 1.8; }
+.book-classroom-notice.is-error { background: #fff2ee; color: #a84f42; }
+
+.book-classroom-resources { overflow: auto; }

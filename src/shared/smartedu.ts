@@ -58,7 +58,7 @@ export async function parseSmartEduResourceFromParams(
   };
 }
 
-function requireTrustedDownloadUrl(downloadUrl: string): string {
+export function requireTrustedDownloadUrl(downloadUrl: string): string {
   let url: URL;
 
   try {
@@ -79,7 +79,7 @@ function requireTrustedDownloadUrl(downloadUrl: string): string {
     url.password !== "" ||
     !isTrustedHostname
   ) {
-    throw new Error("平台返回了不受信任的下载地址，已阻止携带授权信息的下载。");
+    throw new Error(`平台返回了不受信任的下载地址，已阻止携带授权信息的下载。（来源：${url.origin}）`);
   }
 
   return url.href;
@@ -176,7 +176,7 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-function sanitizeFilename(filename: string): string {
+export function sanitizeFilename(filename: string): string {
   const sanitized = filename
     .replace(/[<>:"/\\|?*\u0000-\u001f]/gu, "_")
     .replace(/\s+/gu, " ")

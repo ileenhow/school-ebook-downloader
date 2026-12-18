@@ -1,0 +1,231 @@
+{
+  "book": {
+    "id": "1c73b348-e8b6-47d6-84b0-6dbacbe28268",
+    "title": "（根据2022年版课程标准修订）义务教育教科书·语文一年级上册",
+    "tag_list": [
+      {
+        "tag_id": "ac92c18a-58c8-41da-86a5-f44afe3a90f7",
+        "tag_name": "电子教材",
+        "tag_dimension_id": "5036342742",
+        "order_num": 0
+      },
+      {
+        "tag_id": "2cbuPWM3oXGSBI80OFKOSa",
+        "tag_name": "教材",
+        "tag_dimension_id": "tagView",
+        "order_num": 196
+      },
+      {
+        "tag_id": "44bee8bc-54e6-11ed-9c34-850ba61fa9f4",
+        "tag_name": "统编版",
+        "tag_dimension_id": "zxxbb",
+        "order_num": 224
+      },
+      {
+        "tag_id": "ff8080814371757b014390f883db0453",
+        "tag_name": "上册",
+        "tag_dimension_id": "zxxcc",
+        "order_num": 238
+      },
+      {
+        "tag_id": "e7bbd296-0590-11ed-9c79-92fc3b3249d5",
+        "tag_name": "一年级",
+        "tag_dimension_id": "zxxnj",
+        "order_num": 10
+      },
+      {
+        "tag_id": "e7bbb2de-0590-11ed-9c79-92fc3b3249d5",
+        "tag_name": "小学",
+        "tag_dimension_id": "zxxxd",
+        "order_num": 0
+      },
+      {
+        "tag_id": "6a749654-0772-11ed-ac74-092ab92074e6",
+        "tag_name": "语文",
+        "tag_dimension_id": "zxxxk",
+        "order_num": 0
+      }
+    ],
+    "teachmeterial_ids": []
+  },
+  "editions": [
+    {
+      "id": "2d22a5c9-80b8-46cb-8595-564f5c368f3e",
+      "title": "新教材-小学语文统编版一年级下册",
+      "tag_list": [
+        {
+          "tag_dimension_id": "zxxbb",
+          "tag_id": "44bee8bc-54e6-11ed-9c34-850ba61fa9f4",
+          "tag_name": "统编版",
+          "order_num": 224
+        },
+        {
+          "tag_dimension_id": "zxxcc",
+          "tag_id": "ff8080814371757b014390fcdce504bd",
+          "tag_name": "下册",
+          "order_num": 239
+        },
+        {
+          "tag_dimension_id": "zxxnj",
+          "tag_id": "e7bbd296-0590-11ed-9c79-92fc3b3249d5",
+          "tag_name": "一年级",
+          "order_num": 10
+        },
+        {
+          "tag_dimension_id": "zxxxd",
+          "tag_id": "e7bbb2de-0590-11ed-9c79-92fc3b3249d5",
+          "tag_name": "小学",
+          "order_num": 0
+        },
+        {
+          "tag_dimension_id": "zxxxjjc",
+          "tag_id": "5136342961",
+          "tag_name": "新教材",
+          "order_num": 0
+        },
+        {
+          "tag_dimension_id": "zxxxk",
+          "tag_id": "6a749654-0772-11ed-ac74-092ab92074e6",
+          "tag_name": "语文",
+          "order_num": 0
+        }
+      ],
+      "teachmeterial_ids": []
+    },
+    {
+      "id": "52df02ab-09f6-4fb3-9b39-34f38b2419ab",
+      "title": "新教材-小学（五•四学制）语文统编版一年级上册",
+      "tag_list": [
+        {
+          "tag_dimension_id": "zxxbb",
+          "tag_id": "44bee8bc-54e6-11ed-9c34-850ba61fa9f4",
+          "tag_name": "统编版",
+          "order_num": 224
+        },
+        {
+          "tag_dimension_id": "zxxcc",
+          "tag_id": "ff8080814371757b014390f883db0453",
+          "tag_name": "上册",
+          "order_num": 238
+        },
+        {
+          "tag_dimension_id": "zxxnj",
+          "tag_id": "e7bbd296-0590-11ed-9c79-92fc3b3249d5",
+          "tag_name": "一年级",
+          "order_num": 10
+        },
+        {
+          "tag_dimension_id": "zxxxd",
+          "tag_id": "44beb9aa-54e6-11ed-9c34-850ba61fa9f4",
+          "tag_name": "小学（五•四学制）",
+          "order_num": 3
+        },
+        {
+          "tag_dimension_id": "zxxxjjc",
+          "tag_id": "5136342961",
+          "tag_name": "新教材",
+          "order_num": 0
+        },
+        {
+          "tag_dimension_id": "zxxxk",
+          "tag_id": "6a749654-0772-11ed-ac74-092ab92074e6",
+          "tag_name": "语文",
+          "order_num": 0
+        }
+      ],
+      "teachmeterial_ids": []
+    },
+    {
+      "id": "5ce96672-f52f-4c2f-9c3d-016ed1415278",
+      "title": "小学语文统编版一年级上册",
+      "tag_list": [
+        {
+          "tag_dimension_id": "tagView",
+          "tag_id": "2RC4XgwnvkIoXucpn6OOpm",
+          "tag_name": "同步课资源视图",
+          "order_num": 197
+        },
+        {
+          "tag_dimension_id": "zxxbb",
+          "tag_id": "44bee8bc-54e6-11ed-9c34-850ba61fa9f4",
+          "tag_name": "统编版",
+          "order_num": 224
+        },
+        {
+          "tag_dimension_id": "zxxcc",
+          "tag_id": "ff8080814371757b014390f883db0453",
+          "tag_name": "上册",
+          "order_num": 238
+        },
+        {
+          "tag_dimension_id": "zxxnj",
+          "tag_id": "e7bbd296-0590-11ed-9c79-92fc3b3249d5",
+          "tag_name": "一年级",
+          "order_num": 10
+        },
+        {
+          "tag_dimension_id": "zxxxd",
+          "tag_id": "e7bbb2de-0590-11ed-9c79-92fc3b3249d5",
+          "tag_name": "小学",
+          "order_num": 0
+        },
+        {
+          "tag_dimension_id": "zxxxjjc",
+          "tag_id": "5136342960",
+          "tag_name": "旧教材",
+          "order_num": 1
+        },
+        {
+          "tag_dimension_id": "zxxxk",
+          "tag_id": "6a749654-0772-11ed-ac74-092ab92074e6",
+          "tag_name": "语文",
+          "order_num": 0
+        }
+      ],
+      "teachmeterial_ids": []
+    },
+    {
+      "id": "b7062df1-f929-458e-964c-d778f89ca255",
+      "title": "新教材-小学语文统编版一年级上册",
+      "tag_list": [
+        {
+          "tag_dimension_id": "zxxbb",
+          "tag_id": "44bee8bc-54e6-11ed-9c34-850ba61fa9f4",
+          "tag_name": "统编版",
+          "order_num": 224
+        },
+        {
+          "tag_dimension_id": "zxxcc",
+          "tag_id": "ff8080814371757b014390f883db0453",
+          "tag_name": "上册",
+          "order_num": 238
+        },
+        {
+          "tag_dimension_id": "zxxnj",
+          "tag_id": "e7bbd296-0590-11ed-9c79-92fc3b3249d5",
+          "tag_name": "一年级",
+          "order_num": 10
+        },
+        {
+          "tag_dimension_id": "zxxxd",
+          "tag_id": "e7bbb2de-0590-11ed-9c79-92fc3b3249d5",
+          "tag_name": "小学",
+          "order_num": 0
+        },
+        {
+          "tag_dimension_id": "zxxxjjc",
+          "tag_id": "5136342961",
+          "tag_name": "新教材",
+          "order_num": 0
+        },
+        {
+          "tag_dimension_id": "zxxxk",
+          "tag_id": "6a749654-0772-11ed-ac74-092ab92074e6",
+          "tag_name": "语文",
+          "order_num": 0
+        }
+      ],
+      "teachmeterial_ids": []
+    }
+  ]
+}

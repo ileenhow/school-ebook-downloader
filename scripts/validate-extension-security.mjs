@@ -26,6 +26,7 @@ const downloads = [];
 
 globalThis.chrome = {
   downloads: {
+    onChanged: { addListener: () => undefined },
     download: async (options) => {
       downloads.push(options);
       return downloads.length;

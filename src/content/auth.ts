@@ -58,9 +58,9 @@ export function watchSession(initial: WebsiteSession | undefined): () => void {
     }
   }
 
-  // Same-document changes have no storage event. Poll only the visible login
-  // or textbook page; other pages sync across tabs, on focus and on navigation.
-  const poll = auth || location.pathname.startsWith("/tchMaterial");
+  // Same-document changes have no storage event. Poll only visible login,
+  // textbook and classroom pages; other pages sync across tabs, on focus and on navigation.
+  const poll = auth || location.pathname.startsWith("/tchMaterial") || location.pathname.startsWith("/syncClassroom");
   const timer = poll ? window.setInterval(() => {
     if (!document.hidden) void check();
   }, auth ? 250 : 1000) : undefined;

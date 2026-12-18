@@ -4,12 +4,14 @@
   "version": "0.4.1",
   "description": "__MSG_extensionDescription__",
   "default_locale": "zh_CN",
-  "permissions": ["activeTab", "downloads", "storage", "scripting"],
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "downloads", "storage", "offscreen", "scripting"],
   "host_permissions": [
     "https://basic.smartedu.cn/*",
     "https://auth.smartedu.cn/*",
     "https://s-file-1.ykt.cbern.com.cn/*",
-    "https://*.ykt.cbern.com.cn/*"
+    "https://*.ykt.cbern.com.cn/*",
+    "https://ndvideo-key.ykt.eduyun.cn/*"
   ],
   "background": {
     "service_worker": "assets/background.js",
