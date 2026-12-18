@@ -31,6 +31,7 @@ export type SaveCredentialRequest = {
 
 export type GetTokenStatusRequest = {
   type: "getTokenStatus";
+  syncFromPages?: boolean;
 };
 
 export type ClearTokenRequest = {
@@ -39,6 +40,12 @@ export type ClearTokenRequest = {
 
 export type OpenLoginPageRequest = {
   type: "openLoginPage";
+};
+
+export type OpenLoginPageResponse = {
+  ok: boolean;
+  loginPageOpened?: boolean;
+  error?: string;
 };
 
 export type GetCatalogRequest = {
@@ -112,6 +119,7 @@ export type TokenStatusChangedMessage = {
 };
 
 export type ExtensionResponse =
+  | OpenLoginPageResponse
   | DownloadCurrentPageResponse
   | DownloadResourceResponse
   | DownloadResourcesResponse

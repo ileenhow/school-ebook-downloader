@@ -49,6 +49,16 @@ describe("readSmartEduCredential", () => {
     expect(readSmartEduCredential(storage)).toBeUndefined();
   });
 
+  it("preserves the platform expiration so background downloads can recheck it", () => {
+    const expiresAt = Date.now() + 60_000;
+    const credential = readSmartEduCredential(createStorage({
+      "ND_UC_AUTH-app&org&token": JSON.stringify({
+        value: JSON.stringify({ access_token: "token", mac_key: "key", diff: 0 }), expire: expiresAt
+      })
+    }));
+    expect(credential?.expiresAt).toBe(expiresAt);
+  });
+
   it("ignores malformed or incomplete credentials", () => {
     expect(
       readSmartEduCredential(createStorage({ "ND_UC_AUTH-app&org&token": "not-json" }))
@@ -62,6 +72,20 @@ describe("readSmartEduCredential", () => {
         })
       )
     ).toBeUndefined();
+  });
+
+  it("finds a valid website session after expired or malformed SDK entries", () => {
+    const storage = createStorage({
+      "ND_UC_AUTH-expired&org&token": JSON.stringify({
+        value: JSON.stringify({ access_token: "expired", mac_key: "old-key", diff: 0 }), expire: Date.now() - 1
+      }),
+      "ND_UC_AUTH-broken&org&token": "not-json",
+      "ND_UC_AUTH-current&org&token": JSON.stringify({
+        value: JSON.stringify({ access_token: "current", mac_key: "current-key", diff: 0 })
+      })
+    });
+
+    expect(readSmartEduCredential(storage)).toEqual({ accessToken: "current", macKey: "current-key", clockDiff: 0 });
   });
 });
 

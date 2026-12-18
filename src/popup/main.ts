@@ -5,6 +5,7 @@ import type {
   DownloadCurrentPageResponse,
   DownloadResourceResponse,
   DownloadResourcesResponse,
+  OpenLoginPageResponse,
   TokenStatusResponse
 } from "../shared/messages";
 import alipaySupportQrUrl from "../assets/alipay-support-qr.png";
@@ -142,7 +143,7 @@ function renderLoggedOutActions(): void {
   panel.innerHTML = `
     <section class="login-panel">
       <h2>登录后可下载课本</h2>
-      <p>请先登录智慧教育平台。登录页打开后，扩展会自动捕获当前会话授权。</p>
+      <p>扩展会自动获取网站已有的有效登录授权；尚未登录时，请前往智慧教育平台登录。</p>
       <button id="openLogin" type="button">前往登录 / 刷新授权</button>
     </section>
   `;
@@ -653,13 +654,24 @@ async function downloadSelectedBooks(visibleBooks: BookItem[]): Promise<void> {
 
 async function getTokenStatus(): Promise<TokenStatusResponse> {
   return (await chrome.runtime.sendMessage({
-    type: "getTokenStatus"
+    type: "getTokenStatus",
+    syncFromPages: true
   })) as TokenStatusResponse;
 }
 
 async function openLoginPage(): Promise<void> {
-  await chrome.runtime.sendMessage({ type: "openLoginPage" });
-  setMessage("已打开登录页。登录完成后重新打开此面板即可使用下载功能。");
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "openLoginPage" }) as OpenLoginPageResponse | undefined;
+    if (!response?.ok) throw new Error(response?.error || "读取登录授权失败，请重试。");
+    if (response.loginPageOpened === false) {
+      await initialize();
+      setMessage("已获取网站现有登录授权。");
+      return;
+    }
+    setMessage("已打开登录页。登录完成后重新打开此面板即可使用下载功能。");
+  } catch (error) {
+    setMessage(error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function clearSavedToken(): Promise<void> {

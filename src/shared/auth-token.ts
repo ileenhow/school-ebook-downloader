@@ -1,43 +1,45 @@
-const AUTH_TOKEN_KEY_PATTERN = /^ND_UC_AUTH-[^&]+&[^&]+&token$/u;
-
 export type SmartEduCredential = {
   accessToken: string;
   macKey: string;
   clockDiff: number;
+  expiresAt?: number;
 };
 
-export function readSmartEduCredential(storage: Storage): SmartEduCredential | undefined {
+// Keep this function self-contained: scripting.executeScript serializes it into an existing page.
+export function readSmartEduCredential(storage?: Storage): SmartEduCredential | undefined {
   try {
-    const key = Object.keys(storage).find((candidate) => AUTH_TOKEN_KEY_PATTERN.test(candidate));
-    const raw = key ? storage.getItem(key) : undefined;
-    if (!raw) {
-      return undefined;
+    if (!storage) {
+      if (!["https://basic.smartedu.cn", "https://auth.smartedu.cn"].includes(location.origin)) return undefined;
+      storage = localStorage;
     }
+    const keys = Object.keys(storage).filter((key) => /^ND_UC_AUTH-[^&]+&[^&]+&token$/u.test(key));
+    for (const key of keys) {
+      try {
+        const raw = storage.getItem(key);
+        if (!raw) continue;
 
-    const entry = JSON.parse(raw) as { value?: unknown; expire?: unknown };
-    if (typeof entry.value !== "string") {
-      return undefined;
+        const entry = JSON.parse(raw) as { value?: unknown; expire?: unknown };
+        if (typeof entry.value !== "string") continue;
+
+        const expiresAt = Number(entry.expire);
+        if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) continue;
+
+        const value = JSON.parse(entry.value) as Record<string, unknown>;
+        const accessToken = readString(value.access_token);
+        const macKey = readString(value.mac_key);
+        const clockDiff = Number(value.diff);
+        if (!accessToken || !macKey || !Number.isFinite(clockDiff)) continue;
+
+        return { accessToken, macKey, clockDiff, ...(Number.isFinite(expiresAt) ? { expiresAt } : {}) };
+      } catch {
+        // An old SDK entry must not hide another valid login session.
+      }
     }
-
-    const expiresAt = Number(entry.expire);
-    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
-      return undefined;
-    }
-
-    const value = JSON.parse(entry.value) as Record<string, unknown>;
-    const accessToken = readString(value.access_token);
-    const macKey = readString(value.mac_key);
-    const clockDiff = Number(value.diff);
-    if (!accessToken || !macKey || !Number.isFinite(clockDiff)) {
-      return undefined;
-    }
-
-    return { accessToken, macKey, clockDiff };
   } catch {
-    return undefined;
+    // Site storage may be unavailable while the tab is navigating.
   }
-}
 
-function readString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value : undefined;
+  function readString(value: unknown): string | undefined {
+    return typeof value === "string" && value.trim() ? value : undefined;
+  }
 }
