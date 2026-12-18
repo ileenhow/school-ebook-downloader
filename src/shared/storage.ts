@@ -58,8 +58,6 @@ function isStoredCredential(value: unknown): value is SmartEduCredential {
     typeof credential.macKey === "string" &&
     credential.macKey.trim().length > 0 &&
     typeof credential.clockDiff === "number" &&
-    Number.isFinite(credential.clockDiff) &&
-    (credential.expiresAt === undefined ||
-      (Number.isFinite(credential.expiresAt) && credential.expiresAt > Date.now()))
+    Number.isFinite(credential.clockDiff)
   );
 }

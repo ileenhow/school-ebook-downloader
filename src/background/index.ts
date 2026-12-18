@@ -10,8 +10,7 @@ import {
   type CatalogCache
 } from "../shared/catalog-cache";
 import { runConcurrentBatch } from "../shared/batch";
-import { restoreCredentialFromOpenPages } from "./auth";
-import type { SmartEduCredential } from "../shared/auth-token";
+import { readSmartEduCredential, type SmartEduCredential } from "../shared/auth-token";
 import { createSmartEduAuthorization } from "../shared/mac-auth";
 import type {
   BatchDownloadProgressMessage,
@@ -41,22 +40,20 @@ const BATCH_DOWNLOAD_CONCURRENCY = 3;
 
 let memoryCatalog: CatalogCache | undefined;
 
-chrome.runtime.onMessage.addListener((request: ExtensionRequest, sender, sendResponse) => {
-  void (async () => {
-    try {
-      sendResponse(await handleRequest(request, sender));
-    } catch (error: unknown) {
+chrome.runtime.onMessage.addListener((request: ExtensionRequest, _sender, sendResponse) => {
+  handleRequest(request)
+    .then(sendResponse)
+    .catch((error: unknown) => {
       sendResponse({
         ok: false,
         error: error instanceof Error ? error.message : String(error)
       });
-    }
-  })();
+    });
 
   return true;
 });
 
-async function handleRequest(request: ExtensionRequest, sender: chrome.runtime.MessageSender): Promise<ExtensionResponse> {
+async function handleRequest(request: ExtensionRequest): Promise<ExtensionResponse> {
   switch (request.type) {
     case "downloadCurrentPage":
       return downloadCurrentPage(request.pageUrl);
@@ -68,17 +65,12 @@ async function handleRequest(request: ExtensionRequest, sender: chrome.runtime.M
       return downloadResources(request.jobId, request.resources);
 
     case "saveCredential":
-      if (!sender.url || !["https://basic.smartedu.cn", "https://auth.smartedu.cn"].includes(new URL(sender.url).origin)) {
-        throw new Error("仅接受智慧教育平台登录页面提供的授权。");
-      }
       await saveCredential(request.credential);
       await notifyMaterialPagesTokenStatus();
       return { ok: true };
 
     case "getTokenStatus": {
-      if (request.syncFromPages && await restoreCredentialFromOpenPages()) {
-        await notifyMaterialPagesTokenStatus();
-      }
+      if (request.syncFromPages) await restoreCredentialFromOpenPages();
       const status = await getTokenStatus();
       return { ok: true, ...status };
     }
@@ -89,10 +81,7 @@ async function handleRequest(request: ExtensionRequest, sender: chrome.runtime.M
       return { ok: true };
 
     case "openLoginPage":
-      if (await restoreCredentialFromOpenPages()) {
-        await notifyMaterialPagesTokenStatus();
-        return { ok: true, loginPageOpened: false };
-      }
+      if (await restoreCredentialFromOpenPages()) return { ok: true, loginPageOpened: false };
       await chrome.tabs.create({ url: LOGIN_URL });
       return { ok: true, loginPageOpened: true };
 
@@ -334,4 +323,23 @@ async function notifyMaterialPagesTokenStatus(): Promise<void> {
 
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function restoreCredentialFromOpenPages(): Promise<boolean> {
+  const tabs = await chrome.tabs.query({ url: ["https://basic.smartedu.cn/*", "https://auth.smartedu.cn/*"] });
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    try {
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, func: readSmartEduCredential
+      });
+      if (!result?.result) continue;
+      await saveCredential(result.result);
+      await notifyMaterialPagesTokenStatus();
+      return true;
+    } catch {
+      // A tab may close or navigate while looking for an existing login.
+    }
+  }
+  return false;
 }

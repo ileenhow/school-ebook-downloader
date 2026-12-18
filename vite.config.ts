@@ -1,30 +1,19 @@
 import { resolve } from "node:path";
-import { readdirSync } from "node:fs";
 import { build, defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [{
     name: "standalone-content-script",
-    buildStart() {
-      // Content-only modules must also trigger rebuilds in pnpm dev.
-      for (const file of readdirSync(resolve(__dirname, "src"), { recursive: true })) {
-        if (/\.(ts|css)$/u.test(String(file))) this.addWatchFile(resolve(__dirname, "src", String(file)));
-      }
-    },
     async writeBundle() {
-      // Static MV3 content scripts cannot import chunks shared with the background.
+      // Sharing the reader with the background must not emit ESM in a static content script.
       await build({
         configFile: false,
         publicDir: false,
         build: {
-          outDir: "dist",
-          emptyOutDir: false,
-          sourcemap: true,
+          outDir: "dist", emptyOutDir: false, sourcemap: true,
           lib: {
-            entry: resolve(__dirname, "src/content/index.ts"),
-            name: "SchoolEbookContent",
-            formats: ["iife"],
-            fileName: () => "assets/content.js"
+            entry: resolve(__dirname, "src/content/index.ts"), name: "SchoolEbookContent",
+            formats: ["iife"], fileName: () => "assets/content.js"
           }
         }
       });
@@ -37,7 +26,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: resolve(__dirname, "popup.html"),
-        background: resolve(__dirname, "src/background/index.ts")
+        background: resolve(__dirname, "src/background/index.ts"),
+        content: resolve(__dirname, "src/content/index.ts")
       },
       output: {
         entryFileNames: "assets/[name].js",

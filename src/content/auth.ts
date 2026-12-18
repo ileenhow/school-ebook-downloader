@@ -2,10 +2,10 @@ import {
   readSmartEduCredential,
   type SmartEduCredential
 } from "../shared/auth-token";
-import type { ExtensionRequest, ExtensionResponse } from "../shared/messages";
+import type { ExtensionRequest } from "../shared/messages";
 
 const POLL_INTERVAL_MS = 250;
-const UNCHANGED_CREDENTIAL_GRACE_MS = 2000;
+const UNCHANGED_CREDENTIAL_GRACE_ATTEMPTS = 8;
 const CAPTURE_FLAG = "__schoolEbookDownloaderAuthCapture";
 
 type AuthWindow = Window &
@@ -13,79 +13,54 @@ type AuthWindow = Window &
     [CAPTURE_FLAG]?: boolean;
   };
 
-export function startAuthCredentialCapture(): (() => void) | undefined {
+export function startAuthCredentialCapture(): void {
   const authWindow = window as AuthWindow;
   if (authWindow[CAPTURE_FLAG]) {
     return;
   }
 
   authWindow[CAPTURE_FLAG] = true;
+  void captureCredentialWhenAvailable();
+}
+
+async function captureCredentialWhenAvailable(): Promise<void> {
   const initialCredential = readSmartEduCredential(localStorage);
-  const reuseCredentialAfter = Date.now() + UNCHANGED_CREDENTIAL_GRACE_MS;
-  const listeners = new AbortController();
-  let savedCredential: SmartEduCredential | undefined;
-  let saving = false;
-  let timer: number | undefined;
 
-  async function captureCredential(): Promise<void> {
-    if (saving) return;
+  for (let attempt = 0; ; attempt += 1) {
     const credential = readSmartEduCredential(localStorage);
+
     if (
-      !credential ||
-      (savedCredential && credentialsMatch(credential, savedCredential)) ||
-      (initialCredential && credentialsMatch(credential, initialCredential) && Date.now() < reuseCredentialAfter)
-    ) return;
-
-    saving = true;
-    try {
-      const response = await chrome.runtime.sendMessage({
-        type: "saveCredential",
-        credential,
-        source: "auth-page"
-      } satisfies ExtensionRequest) as ExtensionResponse | undefined;
-      if (response?.ok) savedCredential = credential;
-    } catch {
-      // Keep watching if the background worker could not save this session yet.
-    } finally {
-      saving = false;
+      credential &&
+      (!initialCredential ||
+        !credentialsMatch(credential, initialCredential) ||
+        attempt >= UNCHANGED_CREDENTIAL_GRACE_ATTEMPTS)
+    ) {
+      try {
+        const response = await chrome.runtime.sendMessage({
+          type: "saveCredential",
+          credential,
+          source: "auth-page"
+        } satisfies ExtensionRequest);
+        if (response?.ok) return;
+      } catch {
+        // Retry while the login page remains open.
+      }
     }
+
+    await wait(POLL_INTERVAL_MS);
   }
-
-  function startPolling(): void {
-    if (timer !== undefined) return;
-    // Login can take minutes, and the SDK writes storage in this same document.
-    // Poll from document_start: neither window.load nor storage events are reliable here.
-    timer = window.setInterval(() => { void captureCredential(); }, POLL_INTERVAL_MS);
-    void captureCredential();
-  }
-
-  function stopPolling(): void {
-    window.clearInterval(timer);
-    timer = undefined;
-  }
-
-  window.addEventListener("storage", () => { void captureCredential(); }, { signal: listeners.signal });
-  window.addEventListener("focus", () => { void captureCredential(); }, { signal: listeners.signal });
-  window.addEventListener("pagehide", () => {
-    // Catch a token written just before the login page redirects away.
-    void captureCredential();
-    stopPolling();
-  }, { signal: listeners.signal });
-  window.addEventListener("pageshow", startPolling, { signal: listeners.signal });
-  startPolling();
-
-  return () => {
-    stopPolling();
-    listeners.abort();
-    delete authWindow[CAPTURE_FLAG];
-  };
 }
 
 function credentialsMatch(left: SmartEduCredential, right: SmartEduCredential): boolean {
   return (
     left.accessToken === right.accessToken &&
     left.macKey === right.macKey &&
-    left.clockDiff === right.clockDiff &&
-    left.expiresAt === right.expiresAt
+    left.clockDiff === right.clockDiff
   );
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
 }
