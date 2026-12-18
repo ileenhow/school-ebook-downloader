@@ -1,5 +1,5 @@
 import type { BookItem } from "./catalog";
-import type { SmartEduCredential } from "./auth-token";
+import type { SmartEduCredential, WebsiteSession } from "./auth-token";
 
 export type DownloadCurrentPageRequest = {
   type: "downloadCurrentPage";
@@ -26,16 +26,16 @@ export type DownloadResourcesRequest = {
 export type SaveCredentialRequest = {
   type: "saveCredential";
   credential: SmartEduCredential;
-  source: "auth-page" | "basic-page" | "manual";
 };
 
 export type GetTokenStatusRequest = {
   type: "getTokenStatus";
-  syncFromPages?: boolean;
+  website?: WebsiteSession;
 };
 
 export type ClearTokenRequest = {
   type: "clearToken";
+  previousAccessToken?: string;
 };
 
 export type OpenLoginPageRequest = {
@@ -101,6 +101,7 @@ export type BatchDownloadProgressMessage = {
 export type TokenStatusResponse = {
   ok: boolean;
   hasToken: boolean;
+  startLogin?: boolean;
   updatedAt?: string;
 };
 

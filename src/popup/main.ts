@@ -6,6 +6,7 @@ import type {
   DownloadResourceResponse,
   DownloadResourcesResponse,
   OpenLoginPageResponse,
+  TokenStatusChangedMessage,
   TokenStatusResponse
 } from "../shared/messages";
 import alipaySupportQrUrl from "../assets/alipay-support-qr.png";
@@ -91,6 +92,16 @@ const message = getElement("#message");
 const supportDetails = document.querySelector<HTMLDetailsElement>(".support details");
 
 supportDetails?.addEventListener("toggle", loadSupportImages, { once: true });
+chrome.runtime.onMessage.addListener((event: TokenStatusChangedMessage) => {
+  if (event.type !== "tokenStatusChanged") return;
+  if (!event.hasToken) {
+    renderLoggedOut();
+    setMessage("");
+  } else if (panel.querySelector("#openLogin")) {
+    renderLoggedIn({ ok: true, ...event });
+    void loadCatalog();
+  }
+});
 requestAnimationFrame(() => {
   void initialize();
 });
@@ -190,6 +201,7 @@ async function loadCatalog(forceRefresh = false): Promise<void> {
       forceRefresh
     })) as CatalogResponse;
 
+    if (!catalogPanel.isConnected) return;
     if (!response.ok) {
       throw new Error(response.error ?? "目录加载失败。");
     }
@@ -205,6 +217,7 @@ async function loadCatalog(forceRefresh = false): Promise<void> {
     filters = normalizeFilters(filters);
     renderCatalogBrowser();
   } catch (error) {
+    if (!catalogPanel.isConnected) return;
     renderCatalogError(error instanceof Error ? error.message : String(error));
   }
 }
@@ -648,14 +661,13 @@ async function downloadSelectedBooks(visibleBooks: BookItem[]): Promise<void> {
   } finally {
     chrome.runtime.onMessage.removeListener(progressListener);
     batchDownloading = false;
-    updateCatalogBrowser();
+    if (panel.querySelector("#results")) updateCatalogBrowser();
   }
 }
 
 async function getTokenStatus(): Promise<TokenStatusResponse> {
   return (await chrome.runtime.sendMessage({
-    type: "getTokenStatus",
-    syncFromPages: true
+    type: "getTokenStatus"
   })) as TokenStatusResponse;
 }
 
@@ -664,7 +676,6 @@ async function openLoginPage(): Promise<void> {
     const response = await chrome.runtime.sendMessage({ type: "openLoginPage" }) as OpenLoginPageResponse | undefined;
     if (!response?.ok) throw new Error(response?.error || "读取登录授权失败，请重试。");
     if (response.loginPageOpened === false) {
-      await initialize();
       setMessage("已获取网站现有登录授权。");
       return;
     }

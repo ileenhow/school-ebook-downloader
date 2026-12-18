@@ -3,15 +3,14 @@ import type {
   TokenStatusChangedMessage,
   TokenStatusResponse
 } from "../shared/messages";
-import { readSmartEduCredential } from "../shared/auth-token";
 import { CatalogPageController } from "./catalog-page";
-import { startAuthCredentialCapture } from "./auth";
+import { readWebsiteSession } from "../shared/auth-token";
+import { openWebsiteLogin, watchSession } from "./auth";
 
 (() => {
-if (window.location.hostname === "auth.smartedu.cn") {
-  startAuthCredentialCapture();
-  return;
-}
+const website = readWebsiteSession();
+watchSession(website);
+if (location.hostname !== "basic.smartedu.cn" || !location.pathname.startsWith("/tchMaterial")) return;
 
 const ROOT_ID = "school-ebook-downloader-root";
 const LISTENER_FLAG = "__schoolEbookDownloaderTokenListener";
@@ -43,19 +42,12 @@ if (!contentWindow[LISTENER_FLAG]) {
 
 async function renderFromTokenStatus(): Promise<void> {
   try {
-    const pageCredential = readSmartEduCredential(localStorage);
-    if (pageCredential) {
-      await chrome.runtime.sendMessage({
-        type: "saveCredential",
-        credential: pageCredential,
-        source: "basic-page"
-      });
-    }
-
     const status = (await chrome.runtime.sendMessage({
-      type: "getTokenStatus"
+      type: "getTokenStatus",
+      website
     })) as TokenStatusResponse;
 
+    if (status.startLogin) openWebsiteLogin();
     renderForCurrentPage(status.ok && status.hasToken);
   } catch {
     renderForCurrentPage(false);

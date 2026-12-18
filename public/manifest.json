@@ -21,12 +21,12 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://basic.smartedu.cn/tchMaterial*"],
+      "matches": ["https://basic.smartedu.cn/*"],
       "js": ["assets/content.js"],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://auth.smartedu.cn/*"],
+      "matches": ["https://auth.smartedu.cn/uias/login*"],
       "js": ["assets/content.js"],
       "run_at": "document_start"
     }
