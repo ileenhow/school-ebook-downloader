@@ -1,4 +1,5 @@
 import { CLASSROOM_URL, parseClassroomPageUrl, type ClassroomResource } from "./classroom";
+import { panelState, loadingList } from "./panel-state";
 import { icon, type IconName } from "./icons";
 import type { ClassroomResourcesResponse, DownloadResourcesResponse } from "./messages";
 import { isActiveVideoJob, type VideoJob, type VideoReply } from "./video-jobs";
@@ -73,10 +74,8 @@ export class ClassroomPanel {
     this.#selectAll = undefined;
     this.#selectionCount = undefined;
     this.#refreshButton = undefined;
-    this.#root.replaceChildren();
-    this.#status = this.#element("p", "正在读取课时资源…", this.#root, "classroom-status");
-    this.#status.setAttribute("role", "status");
-    this.#status.setAttribute("aria-live", "polite");
+    this.#status = undefined;
+    this.#root.replaceChildren(loadingList("正在读取课时资源…"));
     try { parseClassroomPageUrl(pageUrl); }
     catch {
       this.#empty("打开一节课，下载整套资源", "进入同步课堂的课程详情后，这里会显示课时文件。", "打开同步课堂");
@@ -93,26 +92,24 @@ export class ClassroomPanel {
       if (this.#resources.some((resource) => resource.videoQualities?.length)) void this.#refreshJobs();
     } catch (error) {
       if (revision !== this.#revision) return;
-      this.#setStatus(formatError(error), true);
-      this.#button("重试读取", () => { void this.refresh(); }, this.#root, "classroom-primary");
+      this.#root.replaceChildren(panelState("cloud", "课时资源读取失败", formatError(error), {
+        label: "重试读取", symbol: "retry", onClick: () => { void this.refresh(); }
+      }));
     }
   }
 
   #empty(title: string, description: string, linkText: string): void {
-    if (this.#status) this.#status.hidden = true;
-    const empty = this.#element("div", "", this.#root, "classroom-empty");
-    const mark = this.#element("span", "", empty, "classroom-empty-icon");
-    mark.innerHTML = icon("book");
-    this.#element("h2", title, empty);
-    this.#element("p", description, empty);
-    const link = this.#element("a", linkText, empty, "classroom-link");
+    const empty = panelState("classroom", title, description);
+    this.#root.replaceChildren(empty);
+    const link = this.#element("a", linkText, empty, "school-ebook-action");
+    link.insertAdjacentHTML("beforeend", icon("arrow"));
     link.href = CLASSROOM_URL;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
   }
 
   #render(title: string): void {
-    if (this.#status) this.#status.hidden = true;
+    this.#root.replaceChildren();
     const header = this.#element("header", "", this.#root, "classroom-heading");
     const course = this.#element("div", "", header, "classroom-course");
     this.#element("h2", title, course);
@@ -128,6 +125,10 @@ export class ClassroomPanel {
     this.#refreshButton = this.#iconButton("refresh", "刷新资源", () => { void this.refresh(); }, header);
     this.#refreshButton.dataset.refresh = "true";
 
+    if (!this.#resources.length) {
+      this.#root.append(panelState("stack", "这节课暂时没有可下载的资源。"));
+      return;
+    }
     const toolbar = this.#element("div", "", this.#root, "classroom-toolbar");
     const label = this.#element("label", "", toolbar, "classroom-select-all");
     this.#selectAll = this.#element("input", "", label);
@@ -158,15 +159,16 @@ export class ClassroomPanel {
     } else {
       for (const resource of this.#resources) this.#renderResource(resource, list);
     }
-    if (!this.#resources.length) this.#element("p", "这节课暂时没有可下载的资源。", list, "classroom-no-resources");
 
-    if (this.#status) this.#root.append(this.#status);
+    this.#status = this.#element("p", "", this.#root, "classroom-status");
+    this.#status.hidden = true;
+    this.#status.setAttribute("role", "status");
     const footer = this.#element("footer", "", this.#root, "classroom-footer");
     this.#selectionCount = this.#element("span", "", footer, "classroom-selection-count");
     this.#batchButton = this.#button("", () => {
       if (!this.#hasToken) { void this.#openLogin(); return; }
       void this.#download(this.#selected.size ? [...this.#selected] : this.#available().map((resource) => resource.key));
-    }, footer, "classroom-primary");
+    }, footer, "school-ebook-action");
     this.#batchButton.dataset.downloadSelected = "true";
     this.#updateControls();
   }
@@ -185,7 +187,8 @@ export class ClassroomPanel {
       else this.#selected.delete(resource.key);
       this.#updateControls();
     });
-    const mark = this.#element("span", "", row, `classroom-file-icon ${resourceTone(resource)}`);
+    const mark = this.#element("span", "", row, "classroom-file-icon");
+    mark.classList.toggle("is-video", Boolean(resource.videoQualities?.length));
     mark.innerHTML = icon(resource.videoQualities?.length ? "video" : "file");
     const copy = this.#element("div", "", row, "classroom-resource-copy");
     const name = this.#element("span", (showHour ? resource.title : resource.title.split(" · ").at(-1)) || resource.category, copy, "classroom-resource-name");
@@ -208,7 +211,9 @@ export class ClassroomPanel {
       }, row)
     };
     if (resource.videoQualities?.length) {
-      const quality = this.#element("select", "", meta);
+      const holder = this.#element("span", "", meta, "quality-picker");
+      const quality = this.#element("select", "", holder);
+      holder.insertAdjacentHTML("beforeend", icon("chevron"));
       quality.dataset.videoQuality = resource.key;
       quality.setAttribute("aria-label", `${resource.title}的视频清晰度`);
       quality.title = "视频保存为 TS，可用支持 TS 的播放器打开";
@@ -248,16 +253,20 @@ export class ClassroomPanel {
       ref.element.classList.toggle("is-unavailable", Boolean(resource.unavailableReason));
       ref.element.classList.toggle("is-active", active);
       ref.action.disabled = this.#busy || (active ? this.#cancelling.has(job!.id) : !this.#hasToken || Boolean(resource.unavailableReason));
-      const action = active ? "取消下载" : feedback?.failed || job?.status === "failed" ? "重试下载" : "下载";
+      const failed = feedback?.failed || job?.status === "failed";
+      const action = active ? "取消下载" : failed ? "重试下载" : "下载";
       ref.action.setAttribute("aria-label", `${action} ${resource.title}${active ? "" : ` ${resource.format?.toUpperCase() || "文件"}`}`);
       ref.action.title = active ? "取消下载" : action;
-      ref.action.innerHTML = icon(active ? "close" : "download");
+      ref.action.innerHTML = icon(active ? "cancel" : failed ? "retry" : "download");
       if (ref.quality) ref.quality.disabled = this.#busy || !this.#hasToken || active;
       const text = feedback?.failed ? feedback.text : job ? jobStatus(job) : feedback?.text || resource.unavailableReason || "";
-      ref.state.textContent = text;
+      const success = job ? job.status === "complete" : feedback?.failed === false;
+      const symbol = feedback?.failed ? "alert" : job ? jobIcons[job.status]
+        : feedback ? "success" : "lock";
+      ref.state.innerHTML = text ? icon(symbol) : "";
+      ref.state.append(text);
       ref.state.hidden = !text;
-      ref.state.dataset.tone = job?.status === "failed" || feedback?.failed ? "error"
-        : job?.status === "complete" || feedback ? "success" : "muted";
+      ref.state.dataset.tone = failed ? "error" : success ? "success" : "muted";
       ref.progress.hidden = !active || !job?.total;
       if (job?.total) { ref.progress.max = job.total; ref.progress.value = job.completed; }
     }
@@ -270,7 +279,7 @@ export class ClassroomPanel {
     if (this.#refreshButton) this.#refreshButton.disabled = this.#busy;
     if (this.#batchButton) {
       const label = !this.#hasToken ? "登录后下载" : this.#busy ? "正在处理…" : this.#selected.size ? "下载所选" : "下载全部";
-      this.#batchButton.innerHTML = icon(!this.#hasToken ? "lock" : "download");
+      this.#batchButton.innerHTML = icon(!this.#hasToken ? "lock" : this.#busy ? "spin" : "download");
       this.#batchButton.append(this.#root.ownerDocument.createTextNode(label));
       this.#batchButton.disabled = this.#busy || (this.#hasToken && !available.length);
       this.#batchButton.setAttribute("aria-label", !this.#hasToken ? "登录后下载" : this.#selected.size ? `下载所选 ${this.#selected.size} 项资源` : `下载全部 ${available.length} 项资源`);
@@ -295,6 +304,7 @@ export class ClassroomPanel {
       const failed = results.filter((result) => !result.ok);
       for (const result of results) {
         if (result.ok) this.#selected.delete(result.contentId);
+        else this.#selected.add(result.contentId);
         this.#feedback.set(result.contentId, {
           failed: !result.ok,
           text: result.ok ? result.videoJobId ? "已加入下载队列" : "已提交下载" : result.error || "下载失败，请重试"
@@ -349,7 +359,8 @@ export class ClassroomPanel {
 
   #setStatus(text: string, error = false): void {
     if (!this.#status) return;
-    this.#status.textContent = text;
+    this.#status.innerHTML = text ? icon(error ? "alert" : "info") : "";
+    this.#status.append(text);
     this.#status.hidden = !text;
     this.#status.dataset.tone = error ? "error" : "muted";
   }
@@ -378,13 +389,10 @@ export class ClassroomPanel {
   }
 }
 
-function resourceTone(resource: ClassroomResource): string {
-  if (resource.videoQualities?.length) return "is-video";
-  if (resource.category.includes("课件")) return "is-courseware";
-  if (resource.category.includes("任务")) return "is-task";
-  if (resource.category.includes("练习")) return "is-exercise";
-  return "is-document";
-}
+const jobIcons: Record<VideoJob["status"], IconName> = {
+  queued: "clock", downloading: "download", saving: "spin",
+  complete: "success", cancelled: "info", failed: "alert"
+};
 
 function jobStatus(job: VideoJob): string {
   switch (job.status) {
