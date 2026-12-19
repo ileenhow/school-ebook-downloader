@@ -1,8 +1,8 @@
-import type { BookItem } from "../shared/catalog";
+import { bookFilterValue, FILTER_KEYS, type BookItem, type CatalogOptions, type FilterKey } from "../shared/catalog";
 import type {
   BatchDownloadProgressMessage,
+  CatalogOptionsResponse,
   CatalogResponse,
-  DownloadCurrentPageResponse,
   DownloadResourceResponse,
   DownloadResourcesResponse,
   OpenLoginPageResponse,
@@ -11,28 +11,36 @@ import type {
 } from "../shared/messages";
 import alipaySupportQrUrl from "../assets/alipay-support-qr.png";
 import wechatSupportQrUrl from "../assets/wechat-support-qr.png";
+import { bookLabel } from "./book-label";
 import { BookSelection } from "./selection";
 import { BookClassroomPanel } from "./book-classroom-panel";
 import { icon } from "../shared/icons";
-import "./styles.css";
+import logo from "./bookmark.svg";
+import booksArt from "./books.svg";
+import { loadingList, panelState } from "../shared/panel-state";
+import "../shared/theme.css";
+import "../shared/actions.css";
 import "../shared/classroom-panel.css";
+import "./styles.css";
 
-const MAX_RESULTS = 30;
-const FILTER_KEYS = ["stage", "subject", "grade", "publisher", "volume"] as const;
-
-type FilterKey = (typeof FILTER_KEYS)[number];
+const PAGE_SIZE = 30;
 
 const FILTER_LABELS: Record<FilterKey, string> = {
   stage: "学段",
   subject: "学科",
   grade: "年级",
-  publisher: "出版社/版本",
+  publisher: "版本",
   volume: "册次"
 };
 
 let books: BookItem[] = [];
+let visibleBooks: BookItem[] = [];
+let search = "";
+let page = 1;
 let booksById = new Map<string, BookItem>();
 let filters = createEmptyFilters();
+let initialOptions: CatalogOptions | undefined;
+let catalogState: "idle" | "loading" | "ready" | "failed" = "idle";
 let catalogMeta: Pick<CatalogResponse, "updatedAt" | "fromCache" | "error"> = {};
 const selection = new BookSelection();
 let batchDownloading = false;
@@ -41,62 +49,114 @@ let bookClassroomPanel: BookClassroomPanel | undefined;
 let expandedBookId: string | undefined;
 
 document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
-  <section class="shell">
+  <div class="shell">
     <header class="header">
-      <h1>智慧教育平台课本下载助手 <span class="version">v${extensionVersion}</span></h1>
-      <span class="badge" id="tokenStatus">正在读取授权</span>
+      <img class="logo" src="${logo}" width="37" height="37" alt="">
+      <h1><span>智慧教育平台</span><span>课本下载助手</span></h1>
+      <a class="star-link" href="https://github.com/ileenhow/school-ebook-downloader"
+        target="_blank" rel="noopener noreferrer" title="喜欢这个工具？去 GitHub 点个 Star 吧！"
+        aria-label="GitHub Star，在新标签页打开项目主页">
+        ${icon("star")}GitHub Star${icon("arrow")}
+      </a>
+      <details class="account" id="account" hidden>
+        <summary title="管理下载授权"><span id="tokenStatus">已登录</span>${icon("chevron")}</summary>
+        <div class="popover account-menu">
+          <strong>下载授权已获取</strong>
+          <p id="authTime"></p>
+          <button id="refreshAuth" type="button">${icon("refresh")}刷新授权</button>
+          <button id="clearToken" type="button">${icon("exit")}清除授权</button>
+        </div>
+      </details>
     </header>
 
-    <main id="panel"><div class="loading">正在读取授权...</div></main>
-    <p class="message" id="message" aria-live="polite"></p>
+    <main id="panel"></main>
+    <div class="feedback">
+      <span id="feedbackIcon"></span>
+      <p class="message" id="message" aria-live="polite"></p>
+      <button type="button" class="icon-button" id="dismiss" aria-label="关闭提示">${icon("close")}</button>
+    </div>
 
-    <footer class="support">
-      <details>
-        <summary>联系与支持</summary>
-        <div class="support-content">
+    <footer class="footer">
+      <details class="support">
+        <summary>${icon("heart")}联系与支持<span class="version">v${extensionVersion}</span></summary>
+        <div class="popover support-content" role="region" aria-label="联系与支持">
           <p class="support-email">
-            <span>联系开发者</span>
+            <strong>${icon("email")}联系开发者</strong>
             <a href="mailto:linc74030@gmail.com">linc74030@gmail.com</a>
           </p>
-          <div class="support-payment">
-            <p>如果我的扩展帮到了你，欢迎打赏一瓶肥宅快乐水，不打赏也不影响扩展功能！</p>
-            <div class="payment-options">
-              <figure class="payment-option">
-                <img
-                  data-src="${alipaySupportQrUrl}"
-                  alt="支付宝支持开发者二维码"
-                  width="164"
-                  height="162"
-                  loading="lazy"
-                  decoding="async"
-                >
-                <figcaption>支付宝</figcaption>
-              </figure>
-              <figure class="payment-option">
-                <img
-                  data-src="${wechatSupportQrUrl}"
-                  alt="微信支持开发者二维码"
-                  width="164"
-                  height="165"
-                  loading="lazy"
-                  decoding="async"
-                >
-                <figcaption>微信</figcaption>
-              </figure>
-            </div>
+          <h2 class="support-heading">${icon("heart")}打赏支持</h2>
+          <div class="payment-options">
+            <figure>
+              <img data-src="${alipaySupportQrUrl}" alt="支付宝支持开发者二维码" width="144" height="144">
+              <figcaption>支付宝</figcaption>
+            </figure>
+            <figure>
+              <img data-src="${wechatSupportQrUrl}" alt="微信支持开发者二维码" width="144" height="144">
+              <figcaption>微信</figcaption>
+            </figure>
           </div>
         </div>
       </details>
+      <button type="button" id="guideRefresh" class="text-button" hidden>${icon("refresh")}刷新目录</button>
+      <div id="selectionSlot" hidden>
+        <span class="selection-count" id="selectionCount" aria-live="polite"></span>
+        <button id="clearSelected" type="button" class="text-button">清空</button>
+        <button id="downloadSelected" type="button" class="school-ebook-action">${icon("download")}下载所选</button>
+      </div>
     </footer>
-  </section>
+  </div>
 `;
 
-const tokenStatus = getElement("#tokenStatus");
+const account = document.querySelector<HTMLDetailsElement>("#account")!;
 const panel = getElement("#panel");
+panel.append(panelState("spin", "正在读取授权…"));
 const message = getElement("#message");
-const supportDetails = document.querySelector<HTMLDetailsElement>(".support details");
+const feedback = getElement(".feedback");
+const support = document.querySelector<HTMLDetailsElement>(".support")!;
+const selectionSlot = getElement("#selectionSlot");
+const guideRefresh = getButton("#guideRefresh");
 
-supportDetails?.addEventListener("toggle", loadSupportImages, { once: true });
+support.addEventListener("toggle", () => {
+  if (!support.open) return;
+  for (const image of support.querySelectorAll<HTMLImageElement>("img[data-src]")) {
+    image.src = image.dataset.src!;
+    image.removeAttribute("data-src");
+  }
+});
+
+document.addEventListener("click", (event) => {
+  for (const menu of [support, account]) {
+    if (!menu.contains(event.target as Node)) menu.open = false;
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing) return;
+  const menu = [support, account].find((item) => item.open);
+  if (menu) {
+    event.preventDefault();
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
+  } else if (bookClassroomPanel && !(event.target instanceof HTMLInputElement && event.target.type === "search" && event.target.value)) {
+    event.preventDefault();
+    closeBookClassroom(true);
+  }
+});
+getButton("#refreshAuth").addEventListener("click", () => {
+  account.open = false;
+  void openLoginPage();
+});
+getButton("#clearToken").addEventListener("click", () => {
+  account.open = false;
+  void clearSavedToken();
+});
+getButton("#dismiss").addEventListener("click", () => setMessage(""));
+guideRefresh.addEventListener("click", refreshCatalog);
+getButton("#clearSelected").addEventListener("click", () => {
+  selection.clear();
+  updateSelectionControls();
+});
+getButton("#downloadSelected").addEventListener("click", () => { void downloadSelectedBooks(); });
+
 chrome.runtime.onMessage.addListener((event: TokenStatusChangedMessage) => {
   if (event.type !== "tokenStatusChanged") return;
   if (!event.hasToken) {
@@ -104,23 +164,13 @@ chrome.runtime.onMessage.addListener((event: TokenStatusChangedMessage) => {
     setMessage("");
   } else if (panel.querySelector("#openLogin")) {
     renderLoggedIn({ ok: true, ...event });
-    void loadCatalog();
+  } else {
+    updateAuthTime(event);
   }
 });
 requestAnimationFrame(() => {
   void initialize();
 });
-
-function loadSupportImages(): void {
-  if (!supportDetails?.open) {
-    return;
-  }
-
-  for (const image of supportDetails.querySelectorAll<HTMLImageElement>("img[data-src]")) {
-    image.src = image.dataset.src ?? "";
-    image.removeAttribute("data-src");
-  }
-}
 
 async function initialize(): Promise<void> {
   setMessage("");
@@ -129,81 +179,87 @@ async function initialize(): Promise<void> {
     const status = await getTokenStatus();
     if (status.ok && status.hasToken) {
       renderLoggedIn(status);
-      await loadCatalog();
       return;
     }
 
-    renderLoggedOut(status);
+    renderLoggedOut();
   } catch (error) {
-    tokenStatus.textContent = "异常 · 授权读取失败";
-    renderLoggedOutActions();
-    setMessage(error instanceof Error ? error.message : String(error));
+    renderLoggedOut();
+    setMessage(error instanceof Error ? error.message : String(error), "error");
   }
 }
 
-function renderLoggedOut(status?: TokenStatusResponse): void {
-  tokenStatus.textContent = "未登录 · 未获取完整授权";
-  tokenStatus.title = status?.updatedAt
-    ? `上次捕获：${formatDate(status.updatedAt)}`
-    : "当前会话没有完整的下载授权";
+function renderLoggedOut(): void {
+  closeBookClassroom();
+  account.open = false;
+  account.hidden = selectionSlot.hidden = guideRefresh.hidden = true;
+  guideRefresh.removeAttribute("title");
   books = [];
+  visibleBooks = [];
   booksById.clear();
   filters = createEmptyFilters();
+  search = "";
+  page = 1;
+  initialOptions = undefined;
+  catalogState = "idle";
   catalogMeta = {};
   selection.clear();
   batchDownloading = false;
-  renderLoggedOutActions();
-}
-
-function renderLoggedOutActions(): void {
-  closeBookClassroom();
   panel.innerHTML = `
     <section class="login-panel">
-      <h2>登录后可下载课本</h2>
-      <p>扩展会自动获取网站已有的有效登录授权；尚未登录时，请前往智慧教育平台登录。</p>
-      <button id="openLogin" type="button">前往登录 / 刷新授权</button>
+      <img src="${booksArt}" width="152" height="86" alt="">
+      <h2>登录后下载教材与课堂资源</h2>
+      <p>请使用国家中小学智慧教育平台账号登录。<br>如果网站已登录，点击下方按钮即可同步授权。</p>
+      <button id="openLogin" class="school-ebook-action" type="button">前往登录 / 刷新授权${icon("arrow")}</button>
     </section>
   `;
+  getButton("#openLogin").addEventListener("click", () => { void openLoginPage(); });
+}
 
-  getButton("#openLogin").addEventListener("click", () => {
-    void openLoginPage();
-  });
+function updateAuthTime(status: Pick<TokenStatusResponse, "updatedAt">): void {
+  getElement("#authTime").textContent = status.updatedAt
+    ? `更新于 ${formatDate(status.updatedAt)}`
+    : "授权仅在当前浏览器会话内有效";
 }
 
 function renderLoggedIn(status: TokenStatusResponse): void {
-  tokenStatus.textContent = "已登录 · 下载授权已获取";
-  tokenStatus.title = status.updatedAt
-    ? `捕获时间：${formatDate(status.updatedAt)}`
-    : "当前会话已捕获完整下载授权";
+  account.hidden = false;
+  updateAuthTime(status);
   panel.innerHTML = `
-    <div class="actions">
-      <button id="downloadCurrent" type="button">下载当前页 PDF</button>
-      <button id="refreshAuth" type="button" class="secondary">刷新授权</button>
-      <button id="clearToken" type="button" class="ghost">清除授权</button>
-    </div>
     <div class="catalog-layout" id="catalogLayout">
-      <section class="catalog" id="catalogPanel">
-        <div class="loading">正在加载教材目录...</div>
-      </section>
+      <section class="catalog" id="catalogPanel" aria-label="选择课本"></section>
       <section class="book-classroom" id="bookClassroomPanel" aria-label="同步课堂资料" hidden></section>
     </div>
   `;
+  renderCatalogBrowser();
+  void loadCatalogOptions();
+}
 
-  getButton("#downloadCurrent").addEventListener("click", () => {
-    void downloadCurrentTab();
-  });
-  getButton("#refreshAuth").addEventListener("click", () => {
-    void openLoginPage();
-  });
-  getButton("#clearToken").addEventListener("click", () => {
-    void clearSavedToken();
-  });
+async function loadCatalogOptions(): Promise<void> {
+  const catalogPanel = getElement("#catalogPanel");
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "getCatalogOptions" }) as CatalogOptionsResponse;
+    if (!catalogPanel.isConnected || catalogState !== "idle") return;
+    if (!response.ok || !response.options) throw new Error(response.error ?? "筛选条件加载失败。");
+    initialOptions = response.options;
+    updateFilters();
+  } catch {
+    if (catalogPanel.isConnected && catalogState === "idle") {
+      setMessage("筛选条件加载失败，请搜索教材或刷新目录。", "error");
+    }
+  }
+}
+
+function refreshCatalog(): void {
+  if (catalogState === "loading") return;
+  setMessage("");
+  void loadCatalog(true);
+  renderBookList();
 }
 
 async function loadCatalog(forceRefresh = false): Promise<void> {
-  closeBookClassroom();
   const catalogPanel = getElement("#catalogPanel");
-  catalogPanel.innerHTML = `<div class="loading">正在加载教材目录...</div>`;
+  catalogState = "loading";
 
   try {
     const response = (await chrome.runtime.sendMessage({
@@ -217,6 +273,8 @@ async function loadCatalog(forceRefresh = false): Promise<void> {
     }
 
     books = response.books ?? [];
+    catalogState = "ready";
+    initialOptions = undefined;
     booksById = new Map(books.map((book) => [book.contentId, book]));
     selection.retain(books.map((book) => book.contentId));
     catalogMeta = {
@@ -225,162 +283,213 @@ async function loadCatalog(forceRefresh = false): Promise<void> {
       error: response.error
     };
     filters = normalizeFilters(filters);
-    renderCatalogBrowser();
+    guideRefresh.title = getButton("#reloadCatalog").title = `刷新目录 · ${formatCatalogMeta()}`;
+    if (forceRefresh && !hasCriteria() && !response.error) {
+      setMessage(response.fromCache ? "教材目录已是最新。" : "教材目录已更新。", "success");
+    }
   } catch (error) {
     if (!catalogPanel.isConnected) return;
-    renderCatalogError(error instanceof Error ? error.message : String(error));
+    catalogState = "failed";
+    catalogMeta = { error: error instanceof Error ? error.message : String(error) };
   }
+  updateCatalogBrowser();
 }
 
 function renderCatalogBrowser(): void {
-  closeBookClassroom();
   const catalogPanel = getElement("#catalogPanel");
-  const { activeFilterCount, matchedBooks, visibleBooks } = getCatalogView();
-
   catalogPanel.innerHTML = `
-    <div class="catalog-head">
-      <div>
-        <h2>选择课本</h2>
-        <p>${formatCatalogMeta()}</p>
+    <div class="catalog-tools" role="search" aria-label="筛选教材">
+      <div class="search-row">
+        <label class="search-field">
+          ${icon("search")}
+          <input type="search" id="bookSearch" aria-label="搜索教材" placeholder="搜索教材名称、年级或出版社"
+            autocomplete="off" value="${escapeHtml(search)}">
+        </label>
+        <button id="resetFilters" class="text-button" type="button" title="重置搜索和筛选">${icon("reset")}重置</button>
       </div>
-      <button id="reloadCatalog" type="button" class="ghost small">刷新目录</button>
+      <div class="filters">
+        ${FILTER_KEYS.map((key) => `
+          <label class="filter">
+            <select data-filter="${key}" aria-label="${FILTER_LABELS[key]}"></select>
+            ${icon("chevron")}
+          </label>
+        `).join("")}
+      </div>
     </div>
-
-    ${catalogMeta.error ? `<div class="notice">${escapeHtml(catalogMeta.error)}</div>` : ""}
-
-    <p class="auth-help">
-      下载失败时，如遇到“需要授权”等错误，请尝试刷新授权，或清除授权后重新登录；仍有问题可联系开发者。
-    </p>
-
-    <div class="filters">
-      ${FILTER_KEYS.map(renderFilterSelect).join("")}
+    <div class="notice" hidden>${icon("info")}<span></span></div>
+    <div class="catalog-toolbar">
+      <label class="select-visible-label">
+        <input id="selectVisible" type="checkbox">
+        全选本页
+      </label>
+      <span id="resultSummary" aria-live="polite"></span>
+      <button id="reloadCatalog" type="button" class="icon-button" aria-label="刷新目录" title="刷新目录">${icon("refresh")}</button>
+      <nav class="pagination" aria-label="教材分页">
+        <button id="previousPage" type="button" class="icon-button" aria-label="上一页">${icon("left")}</button>
+        <span id="pageNumber"></span>
+        <button id="nextPage" type="button" class="icon-button" aria-label="下一页">${icon("right")}</button>
+      </nav>
     </div>
-
-    <div class="result-summary" id="resultSummary">${renderResultSummary(activeFilterCount, matchedBooks.length)}</div>
-    <div id="selectionSlot">${renderSelectionToolbar(activeFilterCount, visibleBooks)}</div>
-    <div class="results" id="results">
-      ${renderResults(activeFilterCount, visibleBooks, matchedBooks.length)}
-    </div>
+    <div class="results" id="results" aria-label="教材列表"></div>
   `;
 
   catalogPanel.addEventListener("change", handleCatalogChange);
   catalogPanel.addEventListener("click", handleCatalogClick);
   catalogPanel.addEventListener("error", handleCatalogImageError, true);
-  updateSelectionControls(visibleBooks);
+  const input = catalogPanel.querySelector<HTMLInputElement>("#bookSearch")!;
+  input.addEventListener("input", () => {
+    search = input.value;
+    page = 1;
+    setMessage("");
+    renderBookList();
+  });
+  updateCatalogBrowser();
 }
 
 function updateCatalogBrowser(): void {
-  closeBookClassroom();
-  const catalogPanel = getElement("#catalogPanel");
-  const { activeFilterCount, matchedBooks, visibleBooks } = getCatalogView();
-
-  for (const select of catalogPanel.querySelectorAll<HTMLSelectElement>("select[data-filter]")) {
-    const key = select.dataset.filter as FilterKey;
-    select.innerHTML = renderFilterOptions(key);
-    select.value = filters[key];
-  }
-
-  getElement("#resultSummary").textContent = renderResultSummary(
-    activeFilterCount,
-    matchedBooks.length
-  );
-  getElement("#selectionSlot").innerHTML = renderSelectionToolbar(
-    activeFilterCount,
-    visibleBooks
-  );
-  getElement("#results").innerHTML = renderResults(
-    activeFilterCount,
-    visibleBooks,
-    matchedBooks.length
-  );
-  updateSelectionControls(visibleBooks);
+  updateFilters();
+  renderBookList();
 }
 
-function getCatalogView(): {
-  activeFilterCount: number;
-  matchedBooks: BookItem[];
-  visibleBooks: BookItem[];
-} {
-  const activeFilterCount = FILTER_KEYS.filter((key) => filters[key]).length;
-  const matchedBooks = activeFilterCount > 0
-    ? books.filter((book) => matchesFilters(book))
-    : [];
+function updateFilters(): void {
+  for (const select of panel.querySelectorAll<HTMLSelectElement>("select[data-filter]")) {
+    const key = select.dataset.filter as FilterKey;
+    select.innerHTML = renderFilterOptions(key);
+    select.disabled = select.options.length < 2;
+    select.value = filters[key];
+    select.title = [FILTER_LABELS[key], filters[key]].filter(Boolean).join(" · ");
+    select.classList.toggle("active", Boolean(filters[key]));
+  }
+}
 
-  return {
-    activeFilterCount,
-    matchedBooks,
-    visibleBooks: matchedBooks.slice(0, MAX_RESULTS)
-  };
+function hasCriteria(): boolean {
+  return Boolean(search.trim()) || FILTER_KEYS.some((key) => filters[key]);
+}
+
+function catalogGuide(): HTMLElement {
+  const guide = document.createElement("section");
+  guide.className = "catalog-guide";
+  guide.innerHTML = `
+    <img src="${booksArt}" width="152" height="86" alt="">
+    <h2>想找哪本教材？</h2>
+    <p>输入关键词，或选择上方任一筛选条件</p>
+    <div class="search-examples" role="group" aria-label="试试这些搜索">
+      <button type="button">一年级 语文</button>
+      <button type="button">初中 数学</button>
+      <button type="button">高中 英语</button>
+    </div>
+  `;
+  return guide;
+}
+
+function renderBookList(): void {
+  closeBookClassroom();
+  const filtered = hasCriteria();
+  if (filtered && catalogState === "idle") void loadCatalog();
+  const ready = catalogState === "ready";
+  const results = getElement("#results");
+  const notice = getElement(".notice");
+  notice.hidden = !catalogMeta.error || (!ready && filtered) || catalogState === "loading";
+  notice.querySelector("span")!.textContent = catalogMeta.error ?? "";
+  getElement(".catalog-toolbar").hidden = !filtered || !ready;
+  if (!filtered || !ready) {
+    visibleBooks = [];
+    page = 1;
+    if (!filtered) {
+      results.replaceChildren(catalogGuide());
+    } else if (catalogState === "failed") {
+      results.replaceChildren(panelState("cloud", "目录加载失败", catalogMeta.error, {
+        label: "重试", symbol: "retry", onClick: refreshCatalog
+      }));
+    } else {
+      results.replaceChildren(loadingList("正在加载教材目录…", 5));
+    }
+    updateSelectionControls();
+    return;
+  }
+  const terms = search.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  const matches = books.filter((book) => {
+    if (!matchesFilters(book)) return false;
+    if (!terms.length) return true;
+    const text = [book.title, ...FILTER_KEYS.map((key) => book[key])].join("").replace(/\s/gu, "").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
+  const pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+  page = Math.max(1, Math.min(page, pages));
+  visibleBooks = matches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  getElement("#resultSummary").textContent = `共 ${matches.length.toLocaleString("zh-CN")} 本`;
+  getElement(".select-visible-label").title = `选择本页全部 ${visibleBooks.length} 本教材`;
+  getElement("#pageNumber").textContent = `${page} / ${pages}`;
+  getButton("#previousPage").disabled = page === 1;
+  getButton("#nextPage").disabled = page === pages;
+  getElement(".pagination").hidden = pages === 1;
+  if (visibleBooks.length) {
+    results.innerHTML = renderResults();
+  } else if (books.length) {
+    results.replaceChildren(panelState("search", "没有找到匹配的教材", "试试其他关键词，或重置筛选条件。", {
+      label: "重置筛选", symbol: "reset", onClick: () => getButton("#resetFilters").click()
+    }));
+  } else {
+    results.replaceChildren(panelState("book", "教材目录为空", "请刷新目录后重试。", {
+      label: "刷新目录", symbol: "refresh", onClick: refreshCatalog
+    }));
+  }
+  results.scrollTop = 0;
+  updateSelectionControls();
 }
 
 function handleCatalogChange(event: Event): void {
   const target = event.target;
   if (target instanceof HTMLSelectElement && target.dataset.filter) {
-    const key = target.dataset.filter as FilterKey;
-    filters[key] = target.value;
-    filters = normalizeFilters(filters);
+    filters[target.dataset.filter as FilterKey] = target.value;
+    if (catalogState === "ready") filters = normalizeFilters(filters);
+    page = 1;
     setMessage("");
     updateCatalogBrowser();
     return;
   }
-
-  if (!(target instanceof HTMLInputElement)) {
-    return;
-  }
-
-  const visibleBooks = getCatalogView().visibleBooks;
+  if (!(target instanceof HTMLInputElement)) return;
   if (target.id === "selectVisible") {
-    selection.setMany(
-      visibleBooks.map((book) => book.contentId),
-      target.checked
-    );
+    selection.setMany(visibleBooks.map((book) => book.contentId), target.checked);
   } else if (target.dataset.selectContentId) {
     selection.set(target.dataset.selectContentId, target.checked);
-  } else {
-    return;
-  }
-
-  updateSelectionControls(visibleBooks);
+  } else return;
+  updateSelectionControls();
 }
 
 function handleCatalogClick(event: MouseEvent): void {
-  const target = event.target;
-  const button = target instanceof Element
-    ? target.closest<HTMLButtonElement>("button")
-    : undefined;
-  if (!button) {
+  const button = event.target instanceof Element ? event.target.closest("button") : null;
+  if (!button) return;
+  if (button.closest(".search-examples")) {
+    const input = panel.querySelector<HTMLInputElement>("#bookSearch")!;
+    input.value = button.textContent;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
     return;
   }
-
-  const moreId = button.dataset.moreContentId;
-  if (moreId) {
-    const book = booksById.get(moreId);
-    if (book) toggleBookClassroom(book, button);
-    return;
+  switch (button.id) {
+    case "reloadCatalog":
+      refreshCatalog();
+      return;
+    case "resetFilters":
+      filters = createEmptyFilters();
+      search = "";
+      page = 1;
+      panel.querySelector<HTMLInputElement>("#bookSearch")!.value = "";
+      setMessage("");
+      updateCatalogBrowser();
+      return;
+    case "previousPage":
+    case "nextPage":
+      page += button.id === "nextPage" ? 1 : -1;
+      renderBookList();
+      return;
   }
-
-  if (button.id === "reloadCatalog") {
-    void loadCatalog(true);
-    return;
-  }
-
-  const visibleBooks = getCatalogView().visibleBooks;
-  if (button.id === "clearSelected") {
-    selection.clear();
-    updateSelectionControls(visibleBooks);
-    return;
-  }
-
-  if (button.id === "downloadSelected") {
-    void downloadSelectedBooks(visibleBooks);
-    return;
-  }
-
-  const contentId = button.dataset.contentId;
-  const book = contentId ? booksById.get(contentId) : undefined;
-  if (book) {
-    void downloadBook(book, button);
-  }
+  const { contentId, moreContentId } = button.dataset;
+  const book = booksById.get(contentId || moreContentId || "");
+  if (!book) return;
+  if (moreContentId) toggleBookClassroom(book, button);
+  else void downloadBook(book, button);
 }
 
 function closeBookClassroom(restoreFocus = false): void {
@@ -388,7 +497,6 @@ function closeBookClassroom(restoreFocus = false): void {
   bookClassroomPanel = undefined;
   expandedBookId = undefined;
   document.body.classList.remove("has-book-classroom");
-  document.body.style.removeProperty("--textbook-width");
   const root = document.querySelector<HTMLElement>("#bookClassroomPanel");
   if (root) root.hidden = true;
   for (const button of document.querySelectorAll<HTMLButtonElement>('.book-more[aria-expanded="true"]')) {
@@ -402,8 +510,6 @@ function toggleBookClassroom(book: BookItem, button: HTMLButtonElement): void {
   const wasOpen = expandedBookId === book.contentId;
   closeBookClassroom();
   if (wasOpen) return;
-  const textbookWidth = getElement("#catalogPanel").getBoundingClientRect().width;
-  if (textbookWidth) document.body.style.setProperty("--textbook-width", `${textbookWidth}px`);
   expandedBookId = book.contentId;
   button.setAttribute("aria-expanded", "true");
   button.closest(".result")?.classList.add("is-expanded");
@@ -412,6 +518,7 @@ function toggleBookClassroom(book: BookItem, button: HTMLButtonElement): void {
   root.hidden = false;
   bookClassroomPanel = new BookClassroomPanel(root, book, (request) => chrome.runtime.sendMessage(request),
     true, () => closeBookClassroom(true));
+  root.querySelector<HTMLButtonElement>(".book-classroom-head button")?.focus({ preventScroll: true });
   void bookClassroomPanel.load();
 }
 
@@ -422,225 +529,91 @@ function handleCatalogImageError(event: Event): void {
   }
 
   image.hidden = true;
-  image.parentElement?.classList.add("is-missing");
-}
-
-function renderCatalogError(error: string): void {
-  const catalogPanel = getElement("#catalogPanel");
-  catalogPanel.innerHTML = `
-    <section class="empty-state">
-      <h2>目录加载失败</h2>
-      <p>${escapeHtml(error)}</p>
-      <button id="retryCatalog" type="button">重试</button>
-    </section>
-  `;
-
-  getButton("#retryCatalog").addEventListener("click", () => {
-    void loadCatalog();
-  });
-}
-
-function renderFilterSelect(key: FilterKey): string {
-  return `
-    <label class="filter">
-      <span>${FILTER_LABELS[key]}</span>
-      <select data-filter="${key}">
-        ${renderFilterOptions(key)}
-      </select>
-    </label>
-  `;
 }
 
 function renderFilterOptions(key: FilterKey): string {
   const selectedValue = filters[key];
-  const options = getOptionsForWithFilters(key, filters)
+  const options = (initialOptions?.[key] ?? getOptionsForWithFilters(key, filters))
     .map(
       (option) =>
         `<option value="${escapeHtml(option)}" ${option === selectedValue ? "selected" : ""}>${escapeHtml(option)}</option>`
     )
     .join("");
 
-  return `<option value="">全部</option>${options}`;
+  return `<option value="">${FILTER_LABELS[key]}</option>${options}`;
 }
 
-function renderResultSummary(activeFilterCount: number, total: number): string {
-  if (activeFilterCount === 0) {
-    return "选择至少一个筛选条件后显示匹配课本。";
-  }
-
-  if (total === 0) {
-    return "没有找到匹配课本。";
-  }
-
-  return total > MAX_RESULTS
-    ? `共 ${total} 本，显示前 ${MAX_RESULTS} 本。继续缩小筛选可更快定位。`
-    : `共 ${total} 本匹配课本。`;
+function renderResults(): string {
+  return visibleBooks.map((book) => {
+    const id = escapeHtml(book.contentId);
+    const title = escapeHtml(book.title);
+    const label = bookLabel(book);
+    const meta = escapeHtml(label.meta);
+    const subject = book.subject?.slice(0, 2) || "教材";
+    return `
+      <article class="result">
+        <label class="book-info" title="${meta ? `${title} · ${meta}` : title}">
+          <input type="checkbox" class="book-checkbox" data-select-content-id="${id}" aria-label="选择 ${title}">
+          <span class="book-cover" data-tone="${subject.charCodeAt(0) % 5}" aria-hidden="true">
+            <span>${escapeHtml(subject)}</span>
+            ${book.coverUrl ? `<img src="${escapeHtml(book.coverUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}
+          </span>
+          <span class="result-copy">
+            <strong>${escapeHtml(label.title)}</strong>
+            <span>${meta}</span>
+          </span>
+        </label>
+        <button type="button" class="download-book" data-content-id="${id}"
+          aria-label="下载 ${title} PDF" title="下载教材 PDF">${icon("download")}PDF</button>
+        <button type="button" class="book-more" data-more-content-id="${id}"
+          aria-label="${title}的同步课堂资料" title="同步课堂资料"
+          aria-expanded="false" aria-controls="bookClassroomPanel">同步课堂${icon("right")}</button>
+      </article>
+    `;
+  }).join("");
 }
 
-function renderSelectionToolbar(activeFilterCount: number, visibleBooks: BookItem[]): string {
-  if (activeFilterCount === 0 && selection.size === 0) {
-    return "";
-  }
-
-  if (visibleBooks.length === 0 && selection.size === 0) {
-    return "";
-  }
-
-  return `
-    <div class="selection-toolbar" aria-label="批量下载工具栏">
-      <label class="select-visible-label">
-        <input id="selectVisible" type="checkbox" ${batchDownloading ? "disabled" : ""}>
-        <span>全选当前显示</span>
-      </label>
-      <span class="selection-count" id="selectionCount">已选 ${selection.size} 本</span>
-      <div class="selection-actions">
-        <button id="clearSelected" type="button" class="ghost small">清除</button>
-        <button id="downloadSelected" type="button" class="small">下载所选</button>
-      </div>
-    </div>
-  `;
-}
-
-function renderResults(activeFilterCount: number, visibleBooks: BookItem[], total: number): string {
-  if (activeFilterCount === 0) {
-    return `<div class="empty-state compact">先选择学段、学科或年级。</div>`;
-  }
-
-  if (total === 0) {
-    return `<div class="empty-state compact">换一组筛选条件试试。</div>`;
-  }
-
-  return visibleBooks
-    .map(
-      (book) => `
-        <article class="result">
-          <input
-            type="checkbox"
-            class="book-checkbox"
-            data-select-content-id="${escapeHtml(book.contentId)}"
-            aria-label="选择 ${escapeHtml(book.title)}"
-            ${selection.has(book.contentId) ? "checked" : ""}
-            ${batchDownloading ? "disabled" : ""}
-          >
-          <div class="book-cover ${book.coverUrl ? "" : "is-missing"}">
-            ${
-              book.coverUrl
-                ? `<img src="${escapeHtml(book.coverUrl)}" alt="${escapeHtml(book.title)}封面" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
-                : ""
-            }
-            <span>暂无封面</span>
-          </div>
-          <div class="result-copy">
-            <h3>${escapeHtml(book.title)}</h3>
-            <p>${escapeHtml(formatBookMeta(book))}</p>
-          </div>
-          <div class="book-actions"><button
-            type="button"
-            class="download-book"
-            data-content-id="${escapeHtml(book.contentId)}"
-            ${batchDownloading ? "disabled" : ""}
-          >
-            下载
-          </button>
-          <button type="button" class="book-more" data-more-content-id="${escapeHtml(book.contentId)}"
-            aria-label="更多：${escapeHtml(book.title)}的同步课堂资料" title="同步课堂资料"
-            aria-expanded="false" aria-controls="bookClassroomPanel">${icon("more")}</button></div>
-        </article>
-      `
-    )
-    .join("");
-}
-
-function updateSelectionControls(visibleBooks: BookItem[]): void {
+function updateSelectionControls(): void {
   const catalogPanel = document.querySelector<HTMLElement>("#catalogPanel");
-  if (!catalogPanel) {
-    return;
-  }
-
-  for (const checkbox of catalogPanel.querySelectorAll<HTMLInputElement>("input[data-select-content-id]")) {
-    const contentId = checkbox.dataset.selectContentId;
-    checkbox.checked = Boolean(contentId && selection.has(contentId));
+  if (!catalogPanel) return;
+  const filtered = hasCriteria();
+  const loading = catalogState === "loading";
+  selectionSlot.hidden = !selection.size && (!filtered || catalogState !== "ready");
+  guideRefresh.hidden = filtered || Boolean(selection.size);
+  guideRefresh.disabled = loading;
+  if (!guideRefresh.hidden) guideRefresh.innerHTML = loading ? `${icon("spin")}加载中` : `${icon("refresh")}刷新目录`;
+  getButton("#resetFilters").disabled = !filtered;
+  for (const checkbox of catalogPanel.querySelectorAll<HTMLInputElement>(".book-checkbox")) {
+    checkbox.checked = selection.has(checkbox.dataset.selectContentId!);
     checkbox.disabled = batchDownloading;
   }
+  const selectedVisible = visibleBooks.filter((book) => selection.has(book.contentId)).length;
+  const selectVisible = catalogPanel.querySelector<HTMLInputElement>("#selectVisible")!;
+  selectVisible.checked = visibleBooks.length > 0 && selectedVisible === visibleBooks.length;
+  selectVisible.indeterminate = selectedVisible > 0 && selectedVisible < visibleBooks.length;
+  selectVisible.disabled = batchDownloading || !visibleBooks.length;
 
-  const visibleIds = visibleBooks.map((book) => book.contentId);
-  const selectedVisible = visibleIds.filter((contentId) => selection.has(contentId)).length;
-  const selectVisible = catalogPanel.querySelector<HTMLInputElement>("#selectVisible");
-  if (selectVisible) {
-    selectVisible.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
-    selectVisible.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
-    selectVisible.disabled = batchDownloading || visibleIds.length === 0;
-  }
-
-  const selectionCount = catalogPanel.querySelector<HTMLElement>("#selectionCount");
-  if (selectionCount) {
-    selectionCount.textContent = `已选 ${selection.size} 本`;
-  }
-
-  const clearButton = catalogPanel.querySelector<HTMLButtonElement>("#clearSelected");
-  if (clearButton) {
-    clearButton.disabled = batchDownloading || selection.size === 0;
-  }
-
-  const downloadButton = catalogPanel.querySelector<HTMLButtonElement>("#downloadSelected");
-  if (downloadButton) {
-    downloadButton.disabled = batchDownloading || selection.size === 0;
-    downloadButton.textContent = batchDownloading ? "处理中..." : `下载所选 (${selection.size})`;
-  }
-
-  for (const button of catalogPanel.querySelectorAll<HTMLButtonElement>(".download-book")) {
-    button.disabled = batchDownloading;
-  }
-
-  for (const select of catalogPanel.querySelectorAll<HTMLSelectElement>("select[data-filter]")) {
-    select.disabled = batchDownloading;
-  }
-
-  const reloadButton = catalogPanel.querySelector<HTMLButtonElement>("#reloadCatalog");
-  if (reloadButton) {
-    reloadButton.disabled = batchDownloading;
-  }
-
-}
-
-async function downloadCurrentTab(): Promise<void> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-
-  if (!tab?.url) {
-    setMessage("没有找到当前标签页 URL。");
-    return;
-  }
-
-  if (!tab.url.startsWith("https://basic.smartedu.cn/tchMaterial/detail")) {
-    setMessage("请先切换到智慧教育平台的课本详情页。");
-    return;
-  }
-
-  const button = getButton("#downloadCurrent");
-  button.disabled = true;
-  setMessage("正在解析当前页面...");
-
-  try {
-    const response = (await chrome.runtime.sendMessage({
-      type: "downloadCurrentPage",
-      pageUrl: tab.url
-    })) as DownloadCurrentPageResponse;
-
-    if (!response.ok) {
-      throw new Error(response.error ?? "下载失败。");
-    }
-
-    setMessage(response.filename ? `已开始下载：${response.filename}` : "已开始下载。");
-  } catch (error) {
-    setMessage(error instanceof Error ? error.message : String(error));
-  } finally {
-    button.disabled = false;
+  const count = getElement("#selectionCount");
+  count.textContent = `已选 ${selection.size} 本`;
+  if (filtered && selection.size > selectedVisible) count.dataset.other = `${selection.size - selectedVisible} 本不在本页`;
+  else delete count.dataset.other;
+  count.title = count.dataset.other ? `含其他页面或筛选条件下的 ${selection.size - selectedVisible} 本` : "";
+  getButton("#clearSelected").hidden = !selection.size;
+  getButton("#clearSelected").disabled = batchDownloading;
+  getButton("#downloadSelected").disabled = loading || batchDownloading || !selection.size;
+  const batchButton = getButton("#downloadSelected");
+  batchButton.innerHTML = batchDownloading ? icon("spin") : icon("download");
+  batchButton.append(batchDownloading ? "处理中…" : "下载所选");
+  for (const button of catalogPanel.querySelectorAll<HTMLButtonElement>(".download-book, #reloadCatalog")) {
+    button.disabled = batchDownloading || button.hasAttribute("aria-busy");
   }
 }
 
 async function downloadBook(book: BookItem, button: HTMLButtonElement): Promise<void> {
+  button.setAttribute("aria-busy", "true");
   button.disabled = true;
-  setMessage(`正在解析：${book.title}`);
+  button.innerHTML = icon("spin") + "PDF";
+  setMessage(`正在解析：${book.title}`, "busy");
 
   try {
     const response = (await chrome.runtime.sendMessage({
@@ -653,22 +626,24 @@ async function downloadBook(book: BookItem, button: HTMLButtonElement): Promise<
       throw new Error(response.error ?? "下载失败。");
     }
 
-    setMessage(response.filename ? `已开始下载：${response.filename}` : "已开始下载。");
+    setMessage(response.filename ? `已开始下载：${response.filename}` : "已开始下载。", "success");
   } catch (error) {
-    setMessage(error instanceof Error ? error.message : String(error));
+    setMessage(error instanceof Error ? error.message : String(error), "error");
   } finally {
-    button.disabled = false;
+    button.innerHTML = icon("download") + "PDF";
+    button.removeAttribute("aria-busy");
+    button.disabled = batchDownloading;
   }
 }
 
-async function downloadSelectedBooks(visibleBooks: BookItem[]): Promise<void> {
+async function downloadSelectedBooks(): Promise<void> {
   const selectedBooks = books.filter((book) => selection.has(book.contentId));
   if (selectedBooks.length === 0 || batchDownloading) {
     return;
   }
 
   batchDownloading = true;
-  updateSelectionControls(visibleBooks);
+  updateSelectionControls();
   const jobId = crypto.randomUUID();
 
   const progressListener = (message: BatchDownloadProgressMessage): void => {
@@ -677,13 +652,14 @@ async function downloadSelectedBooks(visibleBooks: BookItem[]): Promise<void> {
     }
 
     setMessage(
-      `正在处理 ${message.completed}/${message.total}：已开始 ${message.succeeded} 本，失败 ${message.failed} 本。`
+      `正在处理 ${message.completed}/${message.total}：已开始 ${message.succeeded} 本，失败 ${message.failed} 本。`,
+      "busy", message.total ? message.completed / message.total : 0
     );
   };
   chrome.runtime.onMessage.addListener(progressListener);
 
   try {
-    setMessage(`正在处理 ${selectedBooks.length} 本课本...`);
+    setMessage(`正在处理 ${selectedBooks.length} 本课本…`, "busy");
     const response = (await chrome.runtime.sendMessage({
       type: "downloadResources",
       jobId,
@@ -703,19 +679,19 @@ async function downloadSelectedBooks(visibleBooks: BookItem[]): Promise<void> {
     selection.deleteMany(succeeded.map((result) => result.contentId));
 
     if (failed.length === 0) {
-      setMessage(`已开始下载 ${succeeded.length} 本课本。`);
+      setMessage(`已开始下载 ${succeeded.length} 本课本。`, "success");
     } else {
       const firstFailed = books.find((book) => book.contentId === failed[0].contentId);
       setMessage(
-        `已开始 ${succeeded.length} 本，失败 ${failed.length} 本。${firstFailed ? `首个失败：${firstFailed.title}` : "失败项已保留，可重试。"}`
+        `已开始 ${succeeded.length} 本，失败 ${failed.length} 本。${firstFailed ? `首个失败：${firstFailed.title}` : "失败项已保留，可重试。"}`, "error"
       );
     }
   } catch (error) {
-    setMessage(error instanceof Error ? error.message : String(error));
+    setMessage(error instanceof Error ? error.message : String(error), "error");
   } finally {
     chrome.runtime.onMessage.removeListener(progressListener);
     batchDownloading = false;
-    if (panel.querySelector("#results")) updateCatalogBrowser();
+    updateSelectionControls();
   }
 }
 
@@ -730,12 +706,12 @@ async function openLoginPage(): Promise<void> {
     const response = await chrome.runtime.sendMessage({ type: "openLoginPage" }) as OpenLoginPageResponse | undefined;
     if (!response?.ok) throw new Error(response?.error || "读取登录授权失败，请重试。");
     if (response.loginPageOpened === false) {
-      setMessage("已获取网站现有登录授权。");
+      setMessage("已获取网站现有登录授权。", "success");
       return;
     }
     setMessage("已打开登录页。登录完成后重新打开此面板即可使用下载功能。");
   } catch (error) {
-    setMessage(error instanceof Error ? error.message : String(error));
+    setMessage(error instanceof Error ? error.message : String(error), "error");
   }
 }
 
@@ -781,14 +757,14 @@ function getOptionsForWithFilters(
       }
 
       const selectedValue = scopedFilters[filterKey];
-      return !selectedValue || getBookFilterValue(book, filterKey) === selectedValue;
+      return !selectedValue || bookFilterValue(book, filterKey) === selectedValue;
     });
 
     if (!matchesOtherFilters) {
       continue;
     }
 
-    const value = getBookFilterValue(book, key);
+    const value = bookFilterValue(book, key);
     if (value && !seen.has(value)) {
       seen.add(value);
       options.push(value);
@@ -799,19 +775,7 @@ function getOptionsForWithFilters(
 }
 
 function matchesFilters(book: BookItem): boolean {
-  return FILTER_KEYS.every((key) => !filters[key] || getBookFilterValue(book, key) === filters[key]);
-}
-
-function getBookFilterValue(book: BookItem, key: FilterKey): string {
-  if (key === "volume") {
-    return book.volume ?? "其他册次";
-  }
-
-  return book[key] ?? "";
-}
-
-function formatBookMeta(book: BookItem): string {
-  return FILTER_KEYS.map((key) => getBookFilterValue(book, key)).filter(Boolean).join(" / ");
+  return FILTER_KEYS.every((key) => !filters[key] || bookFilterValue(book, key) === filters[key]);
 }
 
 function formatCatalogMeta(): string {
@@ -852,7 +816,10 @@ function getButton(selector: string): HTMLButtonElement {
   return element;
 }
 
-function setMessage(text: string): void {
+function setMessage(text: string, kind: "info" | "busy" | "error" | "success" = "info", progress = 0): void {
+  feedback.dataset.kind = kind;
+  feedback.style.setProperty("--progress", `${progress * 100}%`);
+  getElement("#feedbackIcon").innerHTML = icon(kind === "busy" ? "spin" : kind === "error" ? "alert" : kind);
   message.textContent = text;
 }
 

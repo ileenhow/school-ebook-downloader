@@ -1,10 +1,24 @@
 // Local UI fixture: never included in the extension build and never downloads platform files.
+import manifest from "../public/manifest.json";
+import { catalogOptions } from "../src/shared/catalog";
 import type { ClassroomResource } from "../src/shared/classroom";
 import type { VideoJob } from "../src/shared/video-jobs";
 
 const mode = new URL(location.href).searchParams.get("mode") || "ready";
 let signedIn = mode !== "locked";
-const onChanged = new Set<(changes: object, area: string) => void>();
+let simulateFailure = mode === "failure";
+type Listener = (event: { type: string; hasToken: boolean }) => void;
+const listeners = new Set<Listener>();
+const subjects = [
+  ["语文", "人民教育出版社"], ["数学", "北京师范大学出版社"], ["英语", "外语教学与研究出版社"],
+  ["科学", "教育科学出版社"], ["道德与法治", "人民教育出版社"], ["音乐", "人民音乐出版社"]
+];
+const books = ["一", "二", "三", "四", "五", "六", "七", "八", "九"].flatMap((n, i) =>
+  ["上册", "下册"].flatMap((volume) => subjects.map(([subject, publisher]) => ({
+    contentId: [subject, n, volume].join("-"), contentType: "assets_document",
+    title: `${subject} ${n}年级 ${volume}`, grade: `${n}年级`, stage: i < 6 ? "小学" : "初中", subject, publisher, volume
+  })))
+);
 const resources: ClassroomResource[] = [
   { key: "video:video", title: "第一课时 · 视频课程", category: "视频课程", format: "ts", videoQualities: ["1080p", "720p", "480p", "360p"] },
   { key: "courseware:0", title: "第一课时 · 课件", category: "课件", format: "pdf", size: 4818618 },
@@ -24,14 +38,15 @@ function job(): VideoJob {
 if (mode === "progress") jobs.push(job());
 
 Object.defineProperty(globalThis, "chrome", { configurable: true, value: {
+  storage: { local: { get: async () => ({}), onChanged: { addListener: () => {} } } },
   runtime: {
-    getManifest: () => ({ version: "0.4.0" }),
-    onMessage: { addListener: () => undefined, removeListener: () => undefined },
-    sendMessage: async (request: { type: string; contentId?: string; materialId?: string; pageUrl?: string; resourceKeys?: string[]; videoQualities?: Record<string, string> }) => {
+    getManifest: () => manifest,
+    onMessage: { addListener: (fn: Listener) => listeners.add(fn), removeListener: (fn: Listener) => listeners.delete(fn) },
+    sendMessage: async (request: { type: string; contentId?: string; resources?: { contentId: string }[]; materialId?: string; pageUrl?: string; resourceKeys?: string[]; videoQualities?: Record<string, string> }) => {
       switch (request.type) {
         case "getTokenStatus": return { ok: true, hasToken: signedIn };
         case "getClassroomResources": return { ok: true, title: request.pageUrl?.includes("old-course") ? "天地人" : "我是中国人", resources };
-        case "getBookClassroomEditions": return { ok: true, editions: request.contentId === "book-2" ? [] : [
+        case "getBookClassroomEditions": return { ok: true, editions: request.contentId !== books[0].contentId ? [] : [
           { id: "new-material", title: "新教材-小学语文统编版一年级上册", edition: "new" },
           { id: "old-material", title: "小学语文统编版一年级上册", edition: "old" }
         ] };
@@ -47,7 +62,10 @@ Object.defineProperty(globalThis, "chrome", { configurable: true, value: {
         case "downloadClassroomResources": {
           if (!signedIn) return { ok: false, error: "请先登录智慧教育平台。" };
           return { ok: true, results: (request.resourceKeys ?? []).map((key) => {
-            if (mode === "failure" && key === "design:0") return { contentId: key, ok: false, error: "资源暂时不可用，请重试" };
+            if (simulateFailure && key === "design:0") {
+              simulateFailure = false;
+              return { contentId: key, ok: false, error: "资源暂时不可用，请重试" };
+            }
             if (key === "video:video") {
               jobs.splice(0, jobs.length, job());
               return { contentId: key, ok: true, videoJobId: jobs[0].id };
@@ -55,49 +73,59 @@ Object.defineProperty(globalThis, "chrome", { configurable: true, value: {
             return { contentId: key, ok: true, downloadId: 1 };
           }) };
         }
-        case "getCatalog": return { ok: true, fromCache: true, updatedAt: new Date().toISOString(), books: [
-          { contentId: "book-1", contentType: "assets_document", title: "语文 一年级 上册", stage: "小学", grade: "一年级", subject: "语文", publisher: "人民教育出版社", volume: "上册" },
-          { contentId: "book-2", contentType: "assets_document", title: "语文 一年级 下册", stage: "小学", grade: "一年级", subject: "语文", publisher: "人民教育出版社", volume: "下册" }
-        ] };
+        case "getCatalogOptions": return { ok: true, options: catalogOptions(books) };
+        case "getCatalog": return { ok: true, fromCache: true, updatedAt: new Date().toISOString(), books };
+        case "downloadResources":
+          return { ok: true, results: request.resources?.map(({ contentId }) => ({ contentId, ok: true })) };
         case "openLoginPage":
-          signedIn = true;
-          onChanged.forEach((listener) => listener({ smarteduCredential: { newValue: true } }, "session"));
-          return { ok: true };
         case "clearToken":
-          signedIn = false;
-          onChanged.forEach((listener) => listener({ smarteduCredential: { newValue: undefined } }, "session"));
-          return { ok: true };
+          signedIn = request.type === "openLoginPage";
+          listeners.forEach((listener) => listener({ type: "tokenStatusChanged", hasToken: signedIn }));
+          return { ok: true, loginPageOpened: false };
         default: return { ok: true };
       }
     }
   },
-  tabs: { query: async () => [{ id: 1, url: pageUrl }], create: async () => undefined },
-  storage: { onChanged: { addListener: (listener: (changes: object, area: string) => void) => onChanged.add(listener) } }
+  tabs: { query: async () => [{ id: 1, url: pageUrl }], create: async () => undefined }
 } });
 
 if (mode === "floating") {
-  document.body.style.cssText = "margin:0;min-height:100vh;background:#f4f5f1;color:#405045;font:14px system-ui";
-  document.getElementById("app")!.innerHTML = '<div style="padding:48px"><p style="color:#829080;font-size:12px">本地交互预览 · 示例数据</p><h1 style="font-size:28px;margin:28px 0 12px">我是中国人</h1><p>小学 · 一年级 · 语文 · 第一课时</p><div style="height:340px;max-width:720px;margin-top:28px;border:1px solid #e2e7dc;border-radius:12px;background:white;display:grid;place-items:center;color:#99a38e">课程页面</div></div>';
+  document.body.style.cssText = "margin:0;min-height:100vh;background:#f0f4fb;color:#252f43;font:14px system-ui";
+  document.getElementById("app")!.innerHTML = '<div style="padding:48px"><p style="color:#616e83;font-size:12px">本地交互预览 · 示例数据</p><h1 style="font-size:28px;margin:28px 0 12px">我是中国人</h1><p>小学 · 一年级 · 语文 · 第一课时</p><div style="height:340px;max-width:720px;margin-top:28px;border:1px solid #dbe3f0;border-radius:12px;background:white;display:grid;place-items:center;color:#8799b3">课程页面</div></div>';
   const { ClassroomPageController } = await import("../src/content/classroom-page");
   const controller = new ClassroomPageController(document, (message) => chrome.runtime.sendMessage(message));
   await controller.update(pageUrl, signedIn);
 } else {
+  document.body.classList.add("preview");
   await import("../src/popup/main");
-  // Preview resources through the same textbook more entry as the real popup.
+  // Open the sample textbook using the real classroom entry.
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  if (!["textbooks", "locked"].includes(mode)) {
+  if (mode === "support") {
+    document.querySelector<HTMLElement>(".support summary")?.click();
+  } else if (!["guide", "locked"].includes(mode)) {
     const stage = document.querySelector<HTMLSelectElement>('[data-filter="stage"]');
     if (stage) { stage.value = "小学"; stage.dispatchEvent(new Event("change", { bubbles: true })); }
-    document.querySelector<HTMLButtonElement>(".book-more")?.click();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (mode !== "textbooks") document.querySelector<HTMLButtonElement>(".book-more")?.click();
+    document.querySelector<HTMLButtonElement>(".book-classroom-head button")?.blur();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    if (mode === "ready") {
+      document.querySelector<HTMLInputElement>(".book-checkbox")?.click();
+      document.querySelector<HTMLInputElement>('[data-resource-key="video:video"]')?.click();
+      document.querySelector<HTMLInputElement>('[data-resource-key="courseware:0"]')?.click();
+    }
   }
 }
 
-const tools = document.createElement("aside");
-tools.style.cssText = "position:fixed;top:28px;left:calc(max(460px, 100vw - 320px) + 40px);width:230px;color:#637165;font:13px/1.7 system-ui";
-const previewStyle = document.createElement("style");
-previewStyle.textContent = "body.has-book-classroom > aside { left: 820px !important; }";
-document.head.append(previewStyle);
-tools.innerHTML = '<strong style="color:#284636;font-size:18px">UI 与交互预览</strong><p style="margin:10px 0 18px">示例资源，仅演示操作状态，不会下载平台文件。</p><nav style="display:grid;gap:10px">' +
-  [["ready", "资源选择"], ["progress", "下载中与取消"], ["locked", "未登录"], ["failure", "失败重试"], ["textbooks", "教材筛选"], ["floating", "页面浮窗"]]
-    .map(([state, label]) => `<a style="color:${mode === state ? "#216b5b" : "#7b877d"};text-decoration:none" href="./preview.html?mode=${state}">${label}</a>`).join("") + '</nav>';
-document.body.append(tools);
+const nav = document.querySelector(".preview-tools nav")!;
+for (const [state, label] of [
+  ["guide", "查找教材"], ["textbooks", "教材列表"], ["ready", "同步课堂"], ["multi-hour", "多课时"], ["progress", "下载进度"],
+  ["failure", "失败重试"], ["locked", "未登录"], ["support", "联系与支持"], ["floating", "网页浮窗"]
+]) {
+  const link = document.createElement("a");
+  link.href = `./preview.html?mode=${state}`;
+  link.textContent = label;
+  if (state === mode) link.setAttribute("aria-current", "page");
+  nav.append(link);
+}
+if (mode === "failure") document.querySelector<HTMLButtonElement>("[data-download-selected]")?.click();

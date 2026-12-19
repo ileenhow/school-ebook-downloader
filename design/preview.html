@@ -1,5 +1,39 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>下载助手 · 交互预览</title></head>
-  <body><main id="app"></main><script type="module" src="./preview.ts"></script></body>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>课本下载助手 · 本地预览</title>
+    <style>
+      html:root { background: #f0f4fb; }
+      body.preview { margin: 0 auto; padding: 0 0 40px; }
+      .preview #app { overflow: clip; background: #fff; border-radius: 14px; box-shadow: 0 10px 40px #192b4d1c, 0 2px 6px #192b4d12; }
+      .preview-tools {
+        box-sizing: border-box;
+        width: min(800px, 100vw);
+        position: relative;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: clamp(18px, 5vh, 58px) 0 22px;
+        color: #252f43;
+        font: 13px/1.6 system-ui, sans-serif;
+      }
+      .preview-tools header, .preview-tools nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+      .preview-tools header { padding: 0 10px 12px; }
+      .preview-tools strong { font-size: 18px; }
+      .preview-tools span { color: #616e83; font-size: 12px; }
+      .preview-tools nav { padding: 4px; border-radius: 10px; background: #e6edf8; }
+      .preview-tools a { flex: auto; padding: 6px 10px; color: #49586e; text-align: center; border-radius: 7px; text-decoration: none; }
+      .preview-tools a:hover { background: #ffffff80; }
+      .preview-tools [aria-current] { color: #1e62ec; background: white; font-weight: 600; box-shadow: 0 1px 4px #192b4d17; }
+    </style>
+  </head>
+  <body>
+    <aside class="preview-tools">
+      <header><strong>课本下载助手 · 交互预览</strong><span>使用示例数据，不会下载实际文件</span></header>
+      <nav aria-label="预览场景"></nav>
+    </aside>
+    <div id="app"></div>
+    <script type="module" src="./preview.ts"></script>
+  </body>
 </html>

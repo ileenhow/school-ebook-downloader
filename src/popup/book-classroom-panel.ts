@@ -1,7 +1,9 @@
+import { bookLabel } from "./book-label";
 import type { BookItem } from "../shared/catalog";
 import type { ClassroomChapter, ClassroomContents, ClassroomEdition } from "../shared/classroom-catalog";
 import type { BookClassroomEditionsResponse, ClassroomContentsResponse } from "../shared/messages";
 import { ClassroomPanel } from "../shared/classroom-panel";
+import { panelState, loadingList } from "../shared/panel-state";
 import { icon } from "../shared/icons";
 
 type Send = (request: unknown) => Promise<unknown>;
@@ -22,17 +24,20 @@ export class BookClassroomPanel {
     const title = document.createElement("h2");
     title.textContent = "同步课堂";
     const subtitle = document.createElement("p");
-    subtitle.textContent = book.title;
+    subtitle.textContent = bookLabel(book).title;
     subtitle.title = book.title;
     copy.append(title, subtitle);
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "ghost small";
+    button.className = "icon-button";
     button.innerHTML = icon("close");
     button.setAttribute("aria-label", "收起同步课堂");
     button.title = "收起同步课堂";
     button.addEventListener("click", close);
-    header.append(copy, button);
+    const mark = document.createElement("span");
+    mark.className = "classroom-symbol";
+    mark.innerHTML = icon("classroom");
+    header.append(mark, copy, button);
     this.#body = document.createElement("div");
     this.#body.className = "book-classroom-body";
     root.replaceChildren(header, this.#body);
@@ -41,14 +46,15 @@ export class BookClassroomPanel {
   async load(): Promise<void> {
     const revision = ++this.#revision;
     this.#resources?.destroy();
-    this.#status("正在查找关联教材…");
+    this.#body.replaceChildren(loadingList("正在查找关联教材…"));
     try {
       const response = await this.send({ type: "getBookClassroomEditions", contentId: this.book.contentId }) as BookClassroomEditionsResponse;
       if (revision !== this.#revision) return;
       if (!response?.ok) throw new Error(response?.error || "关联资料服务未响应，请重新加载扩展后重试。");
       this.#editions = response.editions ?? [];
       if (!this.#editions.length) {
-        this.#status("暂未找到同学段、年级、学科、版本和册次的同步课堂资料。");
+        this.#body.replaceChildren(panelState("classroom", "暂未找到同步课堂资料",
+          "没有匹配此学段、年级、学科、版本和册次的资料。"));
         return;
       }
       this.#renderEditions(this.#editions[0].edition);
@@ -100,7 +106,7 @@ export class BookClassroomPanel {
   async #loadContents(id: string, root: HTMLElement): Promise<void> {
     const revision = ++this.#revision;
     this.#resources?.destroy();
-    root.textContent = "正在读取章节与课程…";
+    root.replaceChildren(loadingList("正在读取章节与课程…"));
     root.setAttribute("aria-busy", "true");
     try {
       let contents = this.#cache.get(id);
@@ -113,8 +119,14 @@ export class BookClassroomPanel {
       }
       if (revision !== this.#revision) return;
       root.replaceChildren();
-      if (!contents.courses.length) { root.textContent = "此版本暂未提供可下载的课程资料。"; return; }
-      const chapter = this.#select("章节", root);
+      if (!contents.courses.length) {
+        root.replaceChildren(panelState("stack", "此版本暂未提供可下载的课程资料。"));
+        return;
+      }
+      const filters = document.createElement("div");
+      filters.className = "classroom-filters";
+      root.append(filters);
+      const chapter = this.#select("章节", filters);
       chapter.add(option("全部章节", ""));
       const addChapters = (nodes: ClassroomChapter[], depth = 0): void => {
         for (const node of nodes) {
@@ -124,15 +136,20 @@ export class BookClassroomPanel {
       };
       addChapters(contents.chapters);
       chapter.value = "";
-      const course = this.#select("课程", root);
+      const course = this.#select("课程", filters);
       const resourceRoot = document.createElement("section");
       resourceRoot.className = "book-classroom-resources";
       resourceRoot.setAttribute("aria-label", "课程资源下载");
       root.append(resourceRoot);
       const showCourse = (): void => {
         this.#resources?.destroy();
+        course.title = course.selectedOptions[0]?.text ?? "";
+        chapter.title = chapter.selectedOptions[0]?.text ?? "";
         const item = contents.courses.find((item) => item.id === course.value);
-        if (!item) { resourceRoot.textContent = "本章节暂无课程资料。"; return; }
+        if (!item) {
+          resourceRoot.replaceChildren(panelState("stack", "本章节暂无课程资料。", "试试切换其他章节。"));
+          return;
+        }
         this.#resources = new ClassroomPanel(resourceRoot, this.send);
         void this.#resources.update(item.pageUrl, this.hasToken);
       };
@@ -164,29 +181,16 @@ export class BookClassroomPanel {
     const select = document.createElement("select");
     select.setAttribute("aria-label", title);
     label.append(caption, select);
+    label.insertAdjacentHTML("beforeend", icon("chevron"));
     root.append(label);
     return select;
   }
 
-  #status(text: string): void {
-    const status = document.createElement("p");
-    status.className = "book-classroom-notice";
-    status.setAttribute("role", "status");
-    status.textContent = text;
-    this.#body.replaceChildren(status);
-  }
-
   #error(error: unknown, retry: () => void, root = this.#body): void {
-    const status = document.createElement("p");
-    status.className = "book-classroom-notice is-error";
-    status.setAttribute("role", "alert");
-    status.textContent = error instanceof Error ? error.message : String(error);
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "secondary small";
-    button.textContent = "重试";
-    button.addEventListener("click", retry);
-    root.replaceChildren(status, button);
+    const description = error instanceof Error ? error.message : String(error);
+    root.replaceChildren(panelState("cloud", "课堂资料加载失败", description, {
+      label: "重试", symbol: "retry", onClick: retry
+    }));
   }
 }
 
