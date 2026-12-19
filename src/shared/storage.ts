@@ -2,6 +2,8 @@ import type { SmartEduCredential } from "./auth-token";
 
 export type SessionCredential = SmartEduCredential & { pendingUntil?: number };
 
+export const SUPPORT_PROMPT_KEY = "firstDownloadSupport";
+
 const CREDENTIAL_KEY = "smarteduCredential";
 const CREDENTIAL_UPDATED_AT_KEY = "smarteduCredentialUpdatedAt";
 const LEGACY_TOKEN_KEYS = ["smarteduAccessToken", "smarteduAccessTokenUpdatedAt"];

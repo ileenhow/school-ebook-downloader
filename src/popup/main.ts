@@ -15,6 +15,7 @@ import { bookLabel } from "./book-label";
 import { BookSelection } from "./selection";
 import { BookClassroomPanel } from "./book-classroom-panel";
 import { icon } from "../shared/icons";
+import { SUPPORT_PROMPT_KEY } from "../shared/storage";
 import logo from "./bookmark.svg";
 import booksArt from "./books.svg";
 import { loadingList, panelState } from "../shared/panel-state";
@@ -83,8 +84,10 @@ document.querySelector<HTMLDivElement>("#app")!.innerHTML = `
           <p class="support-email">
             <strong>${icon("email")}联系开发者</strong>
             <a href="mailto:linc74030@gmail.com">linc74030@gmail.com</a>
+            <button type="button" class="icon-button" id="closeSupport" aria-label="关闭联系与支持">${icon("close")}</button>
           </p>
           <h2 class="support-heading">${icon("heart")}打赏支持</h2>
+          <p class="support-note">很高兴帮到了你，本工具完全免费而且开源，如果愿意打赏一两瓶可乐钱支持，我更努力维护更新这个工具。</p>
           <div class="payment-options">
             <figure>
               <img data-src="${alipaySupportQrUrl}" alt="支付宝支持开发者二维码" width="144" height="144">
@@ -116,6 +119,10 @@ const support = document.querySelector<HTMLDetailsElement>(".support")!;
 const selectionSlot = getElement("#selectionSlot");
 const guideRefresh = getButton("#guideRefresh");
 
+getButton("#closeSupport").addEventListener("click", () => {
+  support.open = false;
+  support.querySelector("summary")?.focus();
+});
 support.addEventListener("toggle", () => {
   if (!support.open) return;
   for (const image of support.querySelectorAll<HTMLImageElement>("img[data-src]")) {
@@ -123,6 +130,24 @@ support.addEventListener("toggle", () => {
     image.removeAttribute("data-src");
   }
 });
+
+// Both the initial read and a live download event can reach an opening popup.
+function showPendingSupport(): void {
+  if (document.hidden) return;
+  void navigator.locks.request(SUPPORT_PROMPT_KEY, async () => {
+    const state = await chrome.storage.local.get(SUPPORT_PROMPT_KEY);
+    if (document.hidden || state[SUPPORT_PROMPT_KEY] !== "pending") return;
+    account.open = false;
+    support.open = true;
+    await chrome.storage.local.set({ [SUPPORT_PROMPT_KEY]: "shown" });
+  }).catch(console.error);
+}
+
+chrome.storage.local.onChanged.addListener((changes) => {
+  if (changes[SUPPORT_PROMPT_KEY]?.newValue === "pending") showPendingSupport();
+});
+document.addEventListener("visibilitychange", showPendingSupport);
+showPendingSupport();
 
 document.addEventListener("click", (event) => {
   for (const menu of [support, account]) {

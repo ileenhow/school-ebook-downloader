@@ -20,6 +20,7 @@ import {
 import { fetchClassroomResources } from "../shared/classroom";
 import { fetchBookClassroomEditions, fetchClassroomContents } from "../shared/classroom-catalog";
 import { cancelAllVideoJobs, handleVideoRequest, isVideoRequest, startVideoJob } from "./video-jobs";
+import "./support";
 import { createSmartEduAuthorization } from "../shared/mac-auth";
 import type {
   BatchDownloadProgressMessage,
