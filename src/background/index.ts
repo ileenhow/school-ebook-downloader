@@ -1,4 +1,6 @@
 import {
+  catalogOptions,
+  fetchCatalogOptions,
   fetchCatalogVersion,
   fetchSmartEduCatalog
 } from "../shared/catalog";
@@ -136,6 +138,11 @@ async function handleRequest(
       const tab = await chrome.tabs.create({ url: MATERIAL_URL });
       await chrome.storage.session.set({ [LOGIN_TAB_KEY]: { id: tab.id, createdAt: Date.now() } });
       return { ok: true, loginPageOpened: true };
+    }
+
+    case "getCatalogOptions": {
+      const cached = await readCachedCatalog();
+      return { ok: true, options: cached ? catalogOptions(cached.books) : await fetchCatalogOptions() };
     }
 
     case "getCatalog":

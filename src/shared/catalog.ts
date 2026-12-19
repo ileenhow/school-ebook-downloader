@@ -20,6 +20,10 @@ export type CatalogVersion = {
   urls: string[];
 };
 
+export const FILTER_KEYS = ["stage", "subject", "grade", "publisher", "volume"] as const;
+export type FilterKey = (typeof FILTER_KEYS)[number];
+export type CatalogOptions = Record<FilterKey, string[]>;
+
 type SmartEduTagNode = {
   tag_id?: string;
   tag_name?: string;
@@ -61,14 +65,50 @@ const VERSION_ENDPOINT =
   "https://s-file-1.ykt.cbern.com.cn/zxx/ndrs/resources/tch_material/version/data_version.json";
 const TRUSTED_ASSET_DOMAIN = "ykt.cbern.com.cn";
 
-const DIMENSION_TO_FIELD: Record<string, keyof Pick<BookItem, "stage" | "subject" | "publisher" | "grade" | "volume">> =
-  {
-    zxxxd: "stage",
-    zxxxk: "subject",
-    zxxbb: "publisher",
-    zxxnj: "grade",
-    zxxcc: "volume"
-  };
+const DIMENSION_TO_FIELD: Record<string, FilterKey> = {
+  zxxxd: "stage",
+  zxxxk: "subject",
+  zxxbb: "publisher",
+  zxxnj: "grade",
+  zxxcc: "volume"
+};
+
+// Reuse the guide's tags for the first catalog load, never for later version updates.
+let prefetchedTags: Promise<Map<string, TagInfo>> | undefined;
+
+function fetchTagMap(): Promise<Map<string, TagInfo>> {
+  return fetchJson<SmartEduTagsResponse>(TAGS_ENDPOINT).then(buildTagMap);
+}
+
+export function bookFilterValue(book: BookItem, key: FilterKey): string {
+  return book[key] ?? (key === "volume" ? "其他册次" : "");
+}
+
+export function catalogOptions(books: BookItem[]): CatalogOptions {
+  const options: CatalogOptions = { stage: [], subject: [], grade: [], publisher: [], volume: [] };
+  for (const key of FILTER_KEYS) {
+    options[key] = [...new Set(books.map((book) => bookFilterValue(book, key)).filter(Boolean))];
+  }
+  return options;
+}
+
+// A new installation can populate the menus from tags alone, before any book shards are needed.
+export async function fetchCatalogOptions(): Promise<CatalogOptions> {
+  prefetchedTags ??= fetchTagMap().catch((error) => {
+    prefetchedTags = undefined;
+    throw error;
+  });
+  const tags = await prefetchedTags;
+  const options: CatalogOptions = { stage: [], subject: [], grade: [], publisher: [], volume: [] };
+  // Some volumes (notably 下册) occur only in book titles. The full catalog refines these options.
+  options.volume.push("上册", "下册", "全一册");
+  for (const { dimensionId, name } of tags.values()) {
+    const key = dimensionId && DIMENSION_TO_FIELD[dimensionId];
+    if (key && !options[key].includes(name)) options[key].push(name);
+  }
+  if (!options.volume.includes("其他册次")) options.volume.push("其他册次");
+  return options;
+}
 
 export async function fetchCatalogVersion(): Promise<CatalogVersion> {
   const data = await fetchJson<SmartEduVersionResponse>(VERSION_ENDPOINT);
@@ -86,12 +126,13 @@ export async function fetchCatalogVersion(): Promise<CatalogVersion> {
 
 export async function fetchSmartEduCatalog(version?: CatalogVersion): Promise<CatalogFetchResult> {
   const resolvedVersion = version ?? (await fetchCatalogVersion());
-  const [tagsData, bookParts] = await Promise.all([
-    fetchJson<SmartEduTagsResponse>(TAGS_ENDPOINT),
+  const tags = prefetchedTags ?? fetchTagMap();
+  prefetchedTags = undefined;
+  const [tagMap, bookParts] = await Promise.all([
+    tags,
     Promise.all(resolvedVersion.urls.map((url) => fetchJson<SmartEduBookResource[]>(url)))
   ]);
 
-  const tagMap = buildTagMap(tagsData);
   const books = bookParts
     .flat()
     .map((book) => toBookItem(book, tagMap))

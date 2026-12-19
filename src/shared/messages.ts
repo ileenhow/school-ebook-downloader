@@ -1,4 +1,4 @@
-import type { BookItem } from "./catalog";
+import type { BookItem, CatalogOptions } from "./catalog";
 import type { SmartEduCredential, WebsiteSession } from "./auth-token";
 import type { ClassroomResource } from "./classroom";
 import type { ClassroomContents, ClassroomEdition } from "./classroom-catalog";
@@ -79,6 +79,7 @@ export type GetCatalogRequest = {
 };
 
 export type ExtensionRequest =
+  | { type: "getCatalogOptions" }
   | { type: "getBookClassroomEditions"; contentId: string }
   | { type: "getClassroomContents"; materialId: string }
   | DownloadCurrentPageRequest
@@ -144,6 +145,12 @@ export type CatalogResponse = {
   error?: string;
 };
 
+export type CatalogOptionsResponse = {
+  ok: boolean;
+  options?: CatalogOptions;
+  error?: string;
+};
+
 export type TokenStatusChangedMessage = {
   type: "tokenStatusChanged";
   hasToken: boolean;
@@ -159,5 +166,6 @@ export type ExtensionResponse =
   | DownloadResourcesResponse
   | TokenStatusResponse
   | CatalogResponse
+  | CatalogOptionsResponse
   | ClassroomResourcesResponse
   | { ok: boolean; error?: string };
