@@ -1,5 +1,11 @@
 # Repository Instructions
 
+## Testing
+
+- Keep permanent automated tests focused on core login, session validity, and downloads of textbooks, classroom files, and videos. Cover successful downloads and failures that could allow unauthorized access, leak credentials, or save the wrong file.
+- Prefer a small set of tests that exercise the real login and download flows with mocked browser APIs and network responses. Extend an existing test when it already covers the same behavior.
+- Verify UI changes during development in the local preview or a browser with the unpacked extension. Check the affected screens and interactions, including relevant loading and error states. Keep UI checks temporary. Do not commit tests for copy, icons, CSS, layout, DOM structure, or snapshots.
+
 ## Release
 
 - Only create a release when the user explicitly authorizes it. A release writes a commit and tag and pushes both to GitHub.
