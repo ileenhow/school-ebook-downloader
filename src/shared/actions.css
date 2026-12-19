@@ -1,0 +1,45 @@
+/* This stylesheet also runs in the host site's light DOM. Scope every rule. */
+.school-ebook-action {
+  box-sizing: border-box;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  background: #1e62ec;
+  color: #fff;
+  font: 600 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  letter-spacing: normal;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.school-ebook-action:hover:not(:disabled) { background: #1553d6; }
+.school-ebook-action:active:not(:disabled) { background: #1246b5; }
+.school-ebook-action:focus-visible { outline: 2px solid #164cc0; outline-offset: 2px; }
+.school-ebook-action:disabled {
+  background: #f0f3f8;
+  color: #616e83;
+  cursor: default;
+}
+.school-ebook-action[data-state="success"] {
+  background: #eef5ff;
+  box-shadow: inset 0 0 0 1px #c5d9ff;
+  color: #1552c7;
+}
+.school-ebook-action[data-state="error"] {
+  background: #fff1eb;
+  box-shadow: inset 0 0 0 1px #ffcbb9;
+  color: #a24530;
+}
+.school-ebook-action[data-state="error"]:hover { background: #ffe3d6; }
+.school-ebook-action .ui-icon { display: block; width: 16px; height: 16px; flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .school-ebook-action [data-icon="spin"] { animation: school-ebook-spin 1.2s linear infinite; }
+}
+@keyframes school-ebook-spin { to { transform: rotate(360deg); } }

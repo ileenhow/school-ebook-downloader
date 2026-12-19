@@ -1,3 +1,5 @@
+import actionStyles from "../shared/actions.css?inline";
+import { setPdfAction } from "./pdf-action";
 import type { BookItem } from "../shared/catalog";
 import type {
   CatalogResponse,
@@ -148,8 +150,7 @@ export class CatalogPageController {
     button.type = "button";
     button.className = BUTTON_CLASS;
     button.dataset.contentId = book.contentId;
-    button.textContent = "下载 PDF";
-    button.setAttribute("aria-label", `下载 ${book.title} PDF`);
+    setPdfAction(button, "ready", book.title);
 
     button.addEventListener("click", (event) => {
       event.preventDefault();
@@ -167,8 +168,7 @@ export class CatalogPageController {
       return;
     }
 
-    button.disabled = true;
-    button.textContent = "正在解析...";
+    setPdfAction(button, "busy", book.title);
     button.removeAttribute("title");
 
     try {
@@ -182,16 +182,9 @@ export class CatalogPageController {
         throw new Error(response.error ?? "下载失败。");
       }
 
-      button.textContent = "已开始下载";
-      setTimeout(() => {
-        if (button.isConnected && this.#hasToken) {
-          button.disabled = false;
-          button.textContent = "下载 PDF";
-        }
-      }, 1800);
+      setPdfAction(button, "success", book.title);
     } catch (error) {
-      button.disabled = false;
-      button.textContent = "重试下载";
+      setPdfAction(button, "error", book.title);
       button.title = error instanceof Error ? error.message : String(error);
     }
   }
@@ -204,33 +197,20 @@ export class CatalogPageController {
     const style = this.#document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-      .${BUTTON_CLASS} {
-        appearance: none !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        width: 96px !important;
-        min-width: 96px !important;
-        height: 34px !important;
-        margin-top: 12px !important;
-        padding: 0 12px !important;
-        border: 0 !important;
-        border-radius: 4px !important;
-        background: #1769aa !important;
-        color: #ffffff !important;
-        cursor: pointer !important;
-        font: 600 14px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
-        letter-spacing: 0 !important;
-        white-space: nowrap !important;
+      ${actionStyles}
+      button.${BUTTON_CLASS} {
+        width: 116px;
+        max-width: 100%;
+        margin-top: 12px;
+        padding-inline: 11px;
       }
-
-      .${BUTTON_CLASS}:hover:not(:disabled) {
-        background: #0f568e !important;
+      button.${BUTTON_CLASS}[data-state="ready"] {
+        background: #e8effd;
+        color: #1554cb;
       }
-
-      .${BUTTON_CLASS}:disabled {
-        cursor: default !important;
-        opacity: 0.68 !important;
+      button.${BUTTON_CLASS}[data-state="ready"]:hover {
+        background: #dce9ff;
+        color: #1244af;
       }
     `;
     this.#document.documentElement.append(style);

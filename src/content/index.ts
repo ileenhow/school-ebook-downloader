@@ -1,3 +1,7 @@
+import { icon } from "../shared/icons";
+import theme from "../shared/theme.css?inline";
+import actions from "../shared/actions.css?inline";
+import { setPdfAction } from "./pdf-action";
 import type {
   DownloadCurrentPageResponse,
   TokenStatusChangedMessage,
@@ -115,72 +119,33 @@ function renderPanel(hasToken: boolean): void {
   const { shadow } = ensureRoot();
   shadow.innerHTML = `
     <style>
-      :host {
-        all: initial;
-        position: fixed;
-        right: 24px;
-        bottom: 24px;
-        z-index: 2147483647;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-
+      ${theme}
+      ${actions}
       .panel {
         display: grid;
-        gap: 8px;
-        width: 188px;
-        padding: 10px;
-        border: 1px solid rgba(10, 36, 57, 0.14);
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.96);
-        box-shadow: 0 10px 30px rgba(10, 36, 57, 0.18);
-        backdrop-filter: blur(10px);
+        gap: 10px;
+        width: min(210px, calc(100vw - 44px));
+        padding: 14px;
+        border-radius: 13px;
+        background: var(--paper);
+        box-shadow: var(--popup-shadow);
       }
-
-      button {
-        appearance: none;
-        min-height: 36px;
-        border: 0;
-        border-radius: 6px;
-        background: #1565c0;
-        color: white;
-        cursor: pointer;
-        font: 600 14px/1.1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-
-      button.secondary {
-        border: 1px solid #9db4c8;
-        background: #ffffff;
-        color: #174a7a;
-      }
-
-      button:disabled {
-        cursor: default;
-        opacity: 0.65;
-      }
-
-      .title {
-        margin: 0;
-        color: #172b3a;
-        font: 700 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      }
-
-      .status {
-        color: #38546b;
-        font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        word-break: break-word;
-      }
+      strong, .status { display: flex; align-items: center; gap: 6px; line-height: 1.6; }
+      strong { font-size: 14px; }
+      .status { color: var(--subtle); font-size: 12px; overflow-wrap: anywhere; }
+      [data-state="error"] + .status { color: var(--error); }
     </style>
     <section class="panel" aria-label="课本下载助手">
       ${
         hasToken
           ? `
-            <button id="downloadButton" type="button">下载 PDF</button>
-            <span class="status" id="statusText">已登录，可下载当前课本。</span>
+            <button id="downloadButton" type="button"></button>
+            <span class="status" id="statusText" role="status">已登录，可下载当前课本。</span>
           `
           : `
-            <p class="title">登录后可下载</p>
-            <span class="status" id="statusText">请先登录智慧教育平台，再下载当前课本 PDF。</span>
-            <button id="loginButton" type="button" class="secondary">前往登录</button>
+            <strong>${icon("lock")}登录后可下载</strong>
+            <span class="status" id="statusText" role="status">请先登录智慧教育平台，再下载当前课本 PDF。</span>
+            <button id="loginButton" type="button" class="school-ebook-action">前往登录${icon("arrow")}</button>
           `
       }
     </section>
@@ -190,11 +155,10 @@ function renderPanel(hasToken: boolean): void {
   const loginButton = shadow.querySelector<HTMLButtonElement>("#loginButton");
   const statusText = shadow.querySelector<HTMLElement>("#statusText");
 
-  downloadButton?.addEventListener("click", () => {
-    if (statusText) {
-      void downloadCurrentPage(downloadButton, statusText);
-    }
-  });
+  if (downloadButton && statusText) {
+    setPdfAction(downloadButton, "ready");
+    downloadButton.addEventListener("click", () => { void downloadCurrentPage(downloadButton, statusText); });
+  }
 
   loginButton?.addEventListener("click", () => {
     void chrome.runtime.sendMessage({ type: "openLoginPage" });
@@ -223,8 +187,8 @@ async function downloadCurrentPage(
   button: HTMLButtonElement,
   status: HTMLElement
 ): Promise<void> {
-  button.disabled = true;
-  status.textContent = "正在解析资源...";
+  setPdfAction(button, "busy");
+  status.textContent = "正在读取教材文件…";
 
   try {
     const response = (await chrome.runtime.sendMessage({
@@ -236,11 +200,12 @@ async function downloadCurrentPage(
       throw new Error(response.error ?? "下载失败。");
     }
 
+    setPdfAction(button, "success");
     status.textContent = response.filename ? `已开始下载：${response.filename}` : "已开始下载";
   } catch (error) {
-    status.textContent = error instanceof Error ? error.message : String(error);
-  } finally {
-    button.disabled = false;
+    setPdfAction(button, "error");
+    status.innerHTML = icon("alert");
+    status.append(error instanceof Error ? error.message : String(error));
   }
 }
 })();
