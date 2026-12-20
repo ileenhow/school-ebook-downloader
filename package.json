@@ -1,6 +1,6 @@
 {
   "name": "school-ebook-downloader",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Chrome extension for downloading textbooks from SmartEdu pages.",
   "license": "MIT",
