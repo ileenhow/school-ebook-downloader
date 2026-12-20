@@ -5,6 +5,13 @@
   "description": "__MSG_extensionDescription__",
   "default_locale": "zh_CN",
   "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/book-16.png",
+    "32": "icons/book-32.png",
+    "48": "icons/book-48.png",
+    "64": "icons/book-64.png",
+    "128": "icons/book-128.png"
+  },
   "permissions": ["downloads", "storage", "offscreen", "scripting"],
   "host_permissions": [
     "https://basic.smartedu.cn/*",
@@ -18,6 +25,14 @@
     "type": "module"
   },
   "action": {
+    "default_icon": {
+      "16": "icons/book-16.png",
+      "20": "icons/book-20.png",
+      "24": "icons/book-24.png",
+      "32": "icons/book-32.png",
+      "48": "icons/book-48.png",
+      "64": "icons/book-64.png"
+    },
     "default_title": "__MSG_actionTitle__",
     "default_popup": "popup.html"
   },
