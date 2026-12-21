@@ -38,7 +38,10 @@ function job(): VideoJob {
 if (mode === "progress") jobs.push(job());
 
 Object.defineProperty(globalThis, "chrome", { configurable: true, value: {
-  storage: { local: { get: async () => ({}), onChanged: { addListener: () => {} } } },
+  storage: { local: {
+    get: async () => ({}), set: async () => {}, remove: async () => {},
+    onChanged: { addListener: () => {} }
+  } },
   runtime: {
     getManifest: () => manifest,
     onMessage: { addListener: (fn: Listener) => listeners.add(fn), removeListener: (fn: Listener) => listeners.delete(fn) },

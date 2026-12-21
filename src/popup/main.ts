@@ -1,4 +1,5 @@
 import { bookFilterValue, FILTER_KEYS, type BookItem, type CatalogOptions, type FilterKey } from "../shared/catalog";
+import { onCatalogUpdated } from "../shared/catalog-cache";
 import type {
   BatchDownloadProgressMessage,
   CatalogOptionsResponse,
@@ -25,6 +26,7 @@ import "../shared/classroom-panel.css";
 import "./styles.css";
 
 const PAGE_SIZE = 30;
+const CRITERIA_KEY = "lastBookCriteria";
 
 const FILTER_LABELS: Record<FilterKey, string> = {
   stage: "学段",
@@ -116,6 +118,7 @@ panel.append(panelState("spin", "正在读取授权…"));
 const message = getElement("#message");
 const feedback = getElement(".feedback");
 const support = document.querySelector<HTMLDetailsElement>(".support")!;
+let supportPending = false;
 const selectionSlot = getElement("#selectionSlot");
 const guideRefresh = getButton("#guideRefresh");
 
@@ -124,30 +127,33 @@ getButton("#closeSupport").addEventListener("click", () => {
   support.querySelector("summary")?.focus();
 });
 support.addEventListener("toggle", () => {
-  if (!support.open) return;
+  if (!support.open) {
+    // Losing the toolbar popup to a PDF tab or save dialog is not a dismissal.
+    if (supportPending && !document.hidden) {
+      supportPending = false;
+      void chrome.storage.local.set({ [SUPPORT_PROMPT_KEY]: "shown" }).catch(console.error);
+    }
+    return;
+  }
   for (const image of support.querySelectorAll<HTMLImageElement>("img[data-src]")) {
     image.src = image.dataset.src!;
     image.removeAttribute("data-src");
   }
 });
 
-// Both the initial read and a live download event can reach an opening popup.
 function showPendingSupport(): void {
-  if (document.hidden) return;
-  void navigator.locks.request(SUPPORT_PROMPT_KEY, async () => {
-    const state = await chrome.storage.local.get(SUPPORT_PROMPT_KEY);
-    if (document.hidden || state[SUPPORT_PROMPT_KEY] !== "pending") return;
-    account.open = false;
-    support.open = true;
-    await chrome.storage.local.set({ [SUPPORT_PROMPT_KEY]: "shown" });
-  }).catch(console.error);
+  if (!supportPending || document.hidden) return;
+  account.open = false;
+  support.open = true;
 }
 
 chrome.storage.local.onChanged.addListener((changes) => {
-  if (changes[SUPPORT_PROMPT_KEY]?.newValue === "pending") showPendingSupport();
+  const change = changes[SUPPORT_PROMPT_KEY];
+  if (!change) return;
+  supportPending = change.newValue === "pending";
+  showPendingSupport();
 });
 document.addEventListener("visibilitychange", showPendingSupport);
-showPendingSupport();
 
 document.addEventListener("click", (event) => {
   for (const menu of [support, account]) {
@@ -201,7 +207,7 @@ async function initialize(): Promise<void> {
   setMessage("");
 
   try {
-    const status = await getTokenStatus();
+    const [status] = await Promise.all([getTokenStatus(), restorePopupState().catch(console.error)]);
     if (status.ok && status.hasToken) {
       renderLoggedIn(status);
       return;
@@ -214,6 +220,28 @@ async function initialize(): Promise<void> {
   }
 }
 
+async function restorePopupState(): Promise<void> {
+  const state = await chrome.storage.local.get<{
+    [SUPPORT_PROMPT_KEY]?: string;
+    [CRITERIA_KEY]?: Partial<Record<FilterKey | "search", string>>;
+  }>([SUPPORT_PROMPT_KEY, CRITERIA_KEY]);
+  supportPending = state[SUPPORT_PROMPT_KEY] === "pending";
+  showPendingSupport();
+  const saved = state[CRITERIA_KEY];
+  if (!saved || typeof saved !== "object") return;
+  if (typeof saved.search === "string") search = saved.search;
+  for (const key of FILTER_KEYS) {
+    if (typeof saved[key] === "string") filters[key] = saved[key];
+  }
+}
+
+function saveCriteria(): void {
+  const write = hasCriteria()
+    ? chrome.storage.local.set({ [CRITERIA_KEY]: { search, ...filters } })
+    : chrome.storage.local.remove(CRITERIA_KEY);
+  void write.catch(console.error);
+}
+
 function renderLoggedOut(): void {
   closeBookClassroom();
   account.open = false;
@@ -222,8 +250,6 @@ function renderLoggedOut(): void {
   books = [];
   visibleBooks = [];
   booksById.clear();
-  filters = createEmptyFilters();
-  search = "";
   page = 1;
   initialOptions = undefined;
   catalogState = "idle";
@@ -257,7 +283,7 @@ function renderLoggedIn(status: TokenStatusResponse): void {
     </div>
   `;
   renderCatalogBrowser();
-  void loadCatalogOptions();
+  if (catalogState === "idle") void loadCatalogOptions();
 }
 
 async function loadCatalogOptions(): Promise<void> {
@@ -282,6 +308,28 @@ function refreshCatalog(): void {
   renderBookList();
 }
 
+onCatalogUpdated(({ books, updatedAt }) => {
+  if (!panel.querySelector("#catalogPanel") || catalogMeta.updatedAt === updatedAt) return;
+  applyCatalog(books, { updatedAt, fromCache: false });
+  updateFilters();
+  renderBookList(true);
+});
+
+function applyCatalog(items: BookItem[], meta: typeof catalogMeta): void {
+  books = items;
+  catalogState = "ready";
+  initialOptions = undefined;
+  booksById = new Map(books.map((book) => [book.contentId, book]));
+  selection.retain(booksById.keys());
+  catalogMeta = meta;
+  const normalized = normalizeFilters(filters);
+  if (FILTER_KEYS.some((key) => normalized[key] !== filters[key])) {
+    filters = normalized;
+    saveCriteria();
+  }
+  guideRefresh.title = getButton("#reloadCatalog").title = `刷新目录 · ${formatCatalogMeta()}`;
+}
+
 async function loadCatalog(forceRefresh = false): Promise<void> {
   const catalogPanel = getElement("#catalogPanel");
   catalogState = "loading";
@@ -293,31 +341,22 @@ async function loadCatalog(forceRefresh = false): Promise<void> {
     })) as CatalogResponse;
 
     if (!catalogPanel.isConnected) return;
-    if (!response.ok) {
-      throw new Error(response.error ?? "目录加载失败。");
+    if (!response.ok) throw new Error(response.error ?? "目录加载失败。");
+    // A storage event may have applied the new catalog before the cached reply arrived.
+    if (catalogState === "loading") {
+      const { updatedAt, fromCache, error } = response;
+      applyCatalog(response.books ?? [], { updatedAt, fromCache, error });
+      updateCatalogBrowser();
     }
-
-    books = response.books ?? [];
-    catalogState = "ready";
-    initialOptions = undefined;
-    booksById = new Map(books.map((book) => [book.contentId, book]));
-    selection.retain(books.map((book) => book.contentId));
-    catalogMeta = {
-      updatedAt: response.updatedAt,
-      fromCache: response.fromCache,
-      error: response.error
-    };
-    filters = normalizeFilters(filters);
-    guideRefresh.title = getButton("#reloadCatalog").title = `刷新目录 · ${formatCatalogMeta()}`;
     if (forceRefresh && !hasCriteria() && !response.error) {
       setMessage(response.fromCache ? "教材目录已是最新。" : "教材目录已更新。", "success");
     }
   } catch (error) {
-    if (!catalogPanel.isConnected) return;
+    if (!catalogPanel.isConnected || catalogState !== "loading") return;
     catalogState = "failed";
     catalogMeta = { error: error instanceof Error ? error.message : String(error) };
+    updateCatalogBrowser();
   }
-  updateCatalogBrowser();
 }
 
 function renderCatalogBrowser(): void {
@@ -336,6 +375,7 @@ function renderCatalogBrowser(): void {
         ${FILTER_KEYS.map((key) => `
           <label class="filter">
             <select data-filter="${key}" aria-label="${FILTER_LABELS[key]}"></select>
+            <span class="filter-placeholder" aria-hidden="true">${FILTER_LABELS[key]}</span>
             ${icon("chevron")}
           </label>
         `).join("")}
@@ -364,6 +404,7 @@ function renderCatalogBrowser(): void {
   const input = catalogPanel.querySelector<HTMLInputElement>("#bookSearch")!;
   input.addEventListener("input", () => {
     search = input.value;
+    saveCriteria();
     page = 1;
     setMessage("");
     renderBookList();
@@ -380,7 +421,7 @@ function updateFilters(): void {
   for (const select of panel.querySelectorAll<HTMLSelectElement>("select[data-filter]")) {
     const key = select.dataset.filter as FilterKey;
     select.innerHTML = renderFilterOptions(key);
-    select.disabled = select.options.length < 2;
+    select.disabled = select.options.length === 0;
     select.value = filters[key];
     select.title = [FILTER_LABELS[key], filters[key]].filter(Boolean).join(" · ");
     select.classList.toggle("active", Boolean(filters[key]));
@@ -407,12 +448,13 @@ function catalogGuide(): HTMLElement {
   return guide;
 }
 
-function renderBookList(): void {
-  closeBookClassroom();
+function renderBookList(preserveView = false): void {
   const filtered = hasCriteria();
   if (filtered && catalogState === "idle") void loadCatalog();
   const ready = catalogState === "ready";
+  if (!preserveView || !filtered || !ready) closeBookClassroom();
   const results = getElement("#results");
+  const scrollTop = preserveView ? results.scrollTop : 0;
   const notice = getElement(".notice");
   notice.hidden = !catalogMeta.error || (!ready && filtered) || catalogState === "loading";
   notice.querySelector("span")!.textContent = catalogMeta.error ?? "";
@@ -442,6 +484,7 @@ function renderBookList(): void {
   const pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
   page = Math.max(1, Math.min(page, pages));
   visibleBooks = matches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  if (expandedBookId && !visibleBooks.some((book) => book.contentId === expandedBookId)) closeBookClassroom();
   getElement("#resultSummary").textContent = `共 ${matches.length.toLocaleString("zh-CN")} 本`;
   getElement(".select-visible-label").title = `选择本页全部 ${visibleBooks.length} 本教材`;
   getElement("#pageNumber").textContent = `${page} / ${pages}`;
@@ -459,15 +502,22 @@ function renderBookList(): void {
       label: "刷新目录", symbol: "refresh", onClick: refreshCatalog
     }));
   }
-  results.scrollTop = 0;
+  results.scrollTop = scrollTop;
   updateSelectionControls();
+}
+
+function clearSearch(): void {
+  search = "";
+  panel.querySelector<HTMLInputElement>("#bookSearch")!.value = "";
 }
 
 function handleCatalogChange(event: Event): void {
   const target = event.target;
   if (target instanceof HTMLSelectElement && target.dataset.filter) {
+    clearSearch();
     filters[target.dataset.filter as FilterKey] = target.value;
     if (catalogState === "ready") filters = normalizeFilters(filters);
+    saveCriteria();
     page = 1;
     setMessage("");
     updateCatalogBrowser();
@@ -498,9 +548,9 @@ function handleCatalogClick(event: MouseEvent): void {
       return;
     case "resetFilters":
       filters = createEmptyFilters();
-      search = "";
+      clearSearch();
+      saveCriteria();
       page = 1;
-      panel.querySelector<HTMLInputElement>("#bookSearch")!.value = "";
       setMessage("");
       updateCatalogBrowser();
       return;
@@ -558,14 +608,16 @@ function handleCatalogImageError(event: Event): void {
 
 function renderFilterOptions(key: FilterKey): string {
   const selectedValue = filters[key];
-  const options = (initialOptions?.[key] ?? getOptionsForWithFilters(key, filters))
+  // Keep the saved selection visible while the full catalog loads or needs a retry.
+  const values = initialOptions?.[key] ?? getOptionsForWithFilters(key, filters);
+  const options = (selectedValue && !values.length ? [selectedValue] : values)
     .map(
       (option) =>
         `<option value="${escapeHtml(option)}" ${option === selectedValue ? "selected" : ""}>${escapeHtml(option)}</option>`
     )
     .join("");
 
-  return `<option value="">${FILTER_LABELS[key]}</option>${options}`;
+  return selectedValue ? `<option value="">不限</option>${options}` : options;
 }
 
 function renderResults(): string {
@@ -575,8 +627,9 @@ function renderResults(): string {
     const label = bookLabel(book);
     const meta = escapeHtml(label.meta);
     const subject = book.subject?.slice(0, 2) || "教材";
+    const expanded = book.contentId === expandedBookId;
     return `
-      <article class="result">
+      <article class="result${expanded ? " is-expanded" : ""}">
         <label class="book-info" title="${meta ? `${title} · ${meta}` : title}">
           <input type="checkbox" class="book-checkbox" data-select-content-id="${id}" aria-label="选择 ${title}">
           <span class="book-cover" data-tone="${subject.charCodeAt(0) % 5}" aria-hidden="true">
@@ -592,7 +645,7 @@ function renderResults(): string {
           aria-label="下载 ${title} PDF" title="下载教材 PDF">${icon("download")}PDF</button>
         <button type="button" class="book-more" data-more-content-id="${id}"
           aria-label="${title}的同步课堂资料" title="同步课堂资料"
-          aria-expanded="false" aria-controls="bookClassroomPanel">同步课堂${icon("right")}</button>
+          aria-expanded="${expanded}" aria-controls="bookClassroomPanel">同步课堂${icon("right")}</button>
       </article>
     `;
   }).join("");
@@ -747,24 +800,12 @@ async function clearSavedToken(): Promise<void> {
 }
 
 function normalizeFilters(nextFilters: Record<FilterKey, string>): Record<FilterKey, string> {
-  const normalized = { ...nextFilters };
-  let changed = true;
-
-  while (changed) {
-    changed = false;
-    for (const key of FILTER_KEYS) {
-      if (!normalized[key]) {
-        continue;
-      }
-
-      const available = getOptionsForWithFilters(key, normalized);
-      if (!available.includes(normalized[key])) {
-        normalized[key] = "";
-        changed = true;
-      }
-    }
+  // A withdrawn edition should not clear a still-valid stage, subject and grade.
+  const normalized = createEmptyFilters();
+  for (const key of FILTER_KEYS) {
+    const value = nextFilters[key];
+    if (value && getOptionsForWithFilters(key, normalized).includes(value)) normalized[key] = value;
   }
-
   return normalized;
 }
 

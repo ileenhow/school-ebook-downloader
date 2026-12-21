@@ -132,6 +132,8 @@ body.has-book-classroom { width: 800px; }
 }
 .filter select:hover, .classroom-directory-filter select:hover { border-color: var(--accent); }
 .filter select.active { background: var(--wash); border-color: var(--wash-edge); color: var(--deep); font-weight: 550; }
+.filter-placeholder { position: absolute; left: 10px; color: var(--soft); font-size: 12px; pointer-events: none; }
+.filter select.active + .filter-placeholder { display: none; }
 .filter option { background: white; color: var(--ink); }
 .filter .ui-icon, .classroom-directory-filter .ui-icon {
   position: absolute;

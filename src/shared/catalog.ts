@@ -268,7 +268,7 @@ function normalizeUrlList(urls: SmartEduVersionResponse["urls"]): string[] {
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { credentials: "omit" });
+  const response = await fetch(url, { credentials: "omit", cache: "no-cache" });
 
   if (!response.ok) {
     throw new Error(`平台接口请求失败：HTTP ${response.status}`);

@@ -20,8 +20,16 @@ export function isCatalogCache(value: unknown): value is CatalogCache {
     typeof cache.moduleVersion === "string" &&
     typeof cache.updatedAt === "string" &&
     Array.isArray(cache.books) &&
+    cache.books.length > 0 &&
     cache.books.every(isBookItem)
   );
+}
+
+export function onCatalogUpdated(listener: (catalog: CatalogCache) => void): void {
+  chrome.storage.local.onChanged.addListener((changes) => {
+    const cache = changes[CATALOG_CACHE_KEY]?.newValue;
+    if (isCatalogCache(cache)) listener(cache);
+  });
 }
 
 function isBookItem(value: unknown): boolean {

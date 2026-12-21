@@ -53,7 +53,11 @@ const LOGIN_TAB_KEY = "smarteduLoginTab";
 const BATCH_DOWNLOAD_CONCURRENCY = 3;
 const LOGIN_REQUIRED = "请先登录智慧教育平台并刷新授权后再下载。";
 
+const CATALOG_CHECK_KEY = "smarteduCatalogCheckedAt";
+const CATALOG_CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 let memoryCatalog: CatalogCache | undefined;
+let catalogCheckedAt = 0;
+let catalogRefresh: Promise<CatalogResponse> | undefined;
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request?.target === "videoOffscreen") return false;
@@ -143,6 +147,7 @@ async function handleRequest(
 
     case "getCatalogOptions": {
       const cached = await readCachedCatalog();
+      if (cached) checkCatalogIfDue(cached);
       return { ok: true, options: cached ? catalogOptions(cached.books) : await fetchCatalogOptions() };
     }
 
@@ -336,25 +341,47 @@ async function checkDownloadSession(): Promise<void> {
 async function getCatalog(forceRefresh = false): Promise<CatalogResponse> {
   const cached = await readCachedCatalog();
   if (cached && !forceRefresh) {
+    checkCatalogIfDue(cached);
     return toCatalogResponse(cached, true);
   }
+  return refreshCatalog(cached);
+}
 
+function checkCatalogIfDue(cached: CatalogCache): void {
+  const age = Date.now() - catalogCheckedAt;
+  if (age >= 0 && age < CATALOG_CHECK_INTERVAL) return;
+  void refreshCatalog(cached);
+}
+
+// Toolbar, website and manual refresh requests can all arrive during the same fetch.
+function refreshCatalog(cached?: CatalogCache): Promise<CatalogResponse> {
+  catalogRefresh ??= fetchLatestCatalog(cached).finally(() => { catalogRefresh = undefined; });
+  return catalogRefresh;
+}
+
+async function fetchLatestCatalog(cached?: CatalogCache): Promise<CatalogResponse> {
   try {
     const version = await fetchCatalogVersion();
 
     if (cached?.moduleVersion === version.moduleVersion) {
-      memoryCatalog = cached;
+      // Do not rewrite the full catalog or notify open views for a version check.
+      catalogCheckedAt = Date.now();
+      await chrome.storage.local.set({ [CATALOG_CHECK_KEY]: catalogCheckedAt });
       return toCatalogResponse(cached, true);
     }
 
     const fresh = await fetchSmartEduCatalog(version);
+    const checkedAt = Date.now();
     const nextCache: CatalogCache = {
       ...fresh,
       schemaVersion: CATALOG_CACHE_SCHEMA_VERSION,
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date(checkedAt).toISOString()
     };
 
-    await saveCachedCatalog(nextCache);
+    if (!isCatalogCache(nextCache)) throw new Error("平台返回的教材目录为空或格式无效。");
+    await chrome.storage.local.set({ [CATALOG_CACHE_KEY]: nextCache, [CATALOG_CHECK_KEY]: checkedAt });
+    memoryCatalog = nextCache;
+    catalogCheckedAt = checkedAt;
     return toCatalogResponse(nextCache, false);
   } catch (error) {
     if (cached) {
@@ -376,23 +403,19 @@ async function readCachedCatalog(): Promise<CatalogCache | undefined> {
     return memoryCatalog;
   }
 
-  const result = await chrome.storage.local.get([CATALOG_CACHE_KEY, LEGACY_CATALOG_CACHE_KEY]);
+  const result = await chrome.storage.local.get([CATALOG_CACHE_KEY, LEGACY_CATALOG_CACHE_KEY, CATALOG_CHECK_KEY]);
   if (result[LEGACY_CATALOG_CACHE_KEY] !== undefined) {
     await chrome.storage.local.remove(LEGACY_CATALOG_CACHE_KEY);
   }
   const candidate = result[CATALOG_CACHE_KEY];
 
-  if (isCatalogCache(candidate)) {
+  if (!memoryCatalog && isCatalogCache(candidate)) {
     memoryCatalog = candidate;
-    return candidate;
+    const checkedAt = result[CATALOG_CHECK_KEY];
+    catalogCheckedAt = typeof checkedAt === "number" ? checkedAt : Date.parse(candidate.updatedAt);
   }
 
-  return undefined;
-}
-
-async function saveCachedCatalog(cache: CatalogCache): Promise<void> {
-  memoryCatalog = cache;
-  await chrome.storage.local.set({ [CATALOG_CACHE_KEY]: cache });
+  return memoryCatalog;
 }
 
 function toCatalogResponse(cache: CatalogCache, fromCache: boolean): CatalogResponse {

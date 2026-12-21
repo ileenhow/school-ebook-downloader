@@ -8,6 +8,7 @@ import type {
   TokenStatusResponse
 } from "../shared/messages";
 import { CatalogPageController } from "./catalog-page";
+import { onCatalogUpdated } from "../shared/catalog-cache";
 import { readWebsiteSession } from "../shared/auth-token";
 import { openWebsiteLogin, watchSession } from "./auth";
 import { ClassroomPageController } from "./classroom-page";
@@ -55,6 +56,7 @@ void renderFromTokenStatus();
 const contentWindow = window as ContentWindow;
 if (!contentWindow[LISTENER_FLAG]) {
   contentWindow[LISTENER_FLAG] = true;
+  onCatalogUpdated(({ books }) => catalogPageController?.updateCatalog(books));
   chrome.runtime.onMessage.addListener((message: TokenStatusChangedMessage) => {
     if (message.type === "tokenStatusChanged") {
       renderForCurrentPage(message.hasToken);

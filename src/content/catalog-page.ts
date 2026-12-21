@@ -49,6 +49,13 @@ export class CatalogPageController {
     }
   }
 
+  updateCatalog(books: BookItem[]): void {
+    this.#booksById = new Map(books.map((book) => [book.contentId, book]));
+    // Buttons capture the old book's title and download type, even if its ID is unchanged.
+    this.#removeButtons();
+    this.scanNow();
+  }
+
   scanNow(): void {
     if (!this.#hasToken || this.#booksById.size === 0) {
       return;
@@ -73,6 +80,7 @@ export class CatalogPageController {
   }
 
   destroy(): void {
+    this.#hasToken = false;
     this.#observer?.disconnect();
     this.#observer = undefined;
     if (this.#scanTimer !== undefined) {
@@ -98,6 +106,8 @@ export class CatalogPageController {
 
   async #loadCatalog(): Promise<void> {
     const response = (await this.#sendMessage({ type: "getCatalog" })) as CatalogResponse;
+    // A storage update may already have delivered a newer directory.
+    if (this.#booksById.size) return;
     if (!response.ok) {
       throw new Error(response.error ?? "教材目录加载失败。");
     }
