@@ -125,7 +125,7 @@ https://github.com/ileenhow/school-ebook-downloader
 
 ## 素材与发布信息
 
-[YouTube 中文配音教程](https://www.youtube.com/watch?v=NdTmJ6lYClQ) · [字幕文件](design/store/captions-zh-CN.srt)
+[YouTube 中文配音教程（柔和版）](https://www.youtube.com/watch?v=2KFKYBG2Dvw) · [字幕文件](design/store/captions-zh-CN.srt)
 
 新版图标随 1.0.1 发布。工具栏和扩展管理页使用与弹窗一致的蓝色书本，小尺寸图标加粗了书脊和箭头。Chrome 的 [128 × 128 图标](public/icons/book-128.png)随扩展打包，Edge 商店另备 [300 × 300 图标](design/store/edge-logo-300.png)。提交时可对照 [Chrome 图片要求](https://developer.chrome.com/docs/webstore/images)和 [Edge 发布指南](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension)。
 
