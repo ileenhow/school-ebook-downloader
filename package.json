@@ -35,7 +35,7 @@
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "vite": "^7.3.8",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "husky": "9.1.7"
   },
   "dependencies": {
